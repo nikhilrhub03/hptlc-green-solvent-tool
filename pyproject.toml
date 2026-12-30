@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "green-hptlc-selector"
+dynamic = ["version"]
+description = "Green mobile phase selector for HPTLC: CHEM21 ratings, Analytical Eco-Scale and greener solvent blends"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Nikhil Rathod" }]
+keywords = ["HPTLC", "green chemistry", "CHEM21", "solvent selection", "chromatography", "Eco-Scale"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Chemistry",
+]
+
+[project.urls]
+Homepage = "https://github.com/nikhilrhub03/hptlc-green-solvent-tool"
+"Browser version" = "https://nikhilrhub03.github.io/hptlc-green-solvent-tool/"
+
+[project.scripts]
+green-hptlc = "green_hptlc_selector:main"
+
+[tool.setuptools]
+py-modules = ["green_hptlc_selector"]
+
+[tool.setuptools.dynamic]
+version = { attr = "green_hptlc_selector.__version__" }

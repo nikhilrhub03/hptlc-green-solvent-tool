@@ -12,24 +12,30 @@ What it does
    CHEM21 solvent selection guide.
 2. Estimates the polarity of the mixture with the Snyder polarity index P'.
 3. Flags hazardous solvents and practical problems (miscibility, drying).
-4. Suggests greener single-solvent swaps.
-5. Builds greener two-solvent blends that keep the same polarity.
-6. Suggests a starting mobile phase when no method exists yet.
-7. Compares a new mobile phase against a baseline and writes a report.
+4. Scores the mobile phase on the Analytical Eco-Scale, a published metric.
+5. Describes the selectivity (Snyder groups) and the strength on silica.
+6. Suggests greener single-solvent swaps and says how closely each one
+   matches the solvent it replaces.
+7. Builds greener two-solvent and three-solvent blends at the same polarity.
+8. Suggests a starting mobile phase when no method exists yet.
+9. Compares several mobile phases side by side, saves and reloads them, and
+   writes the report as text, HTML or PDF.
 
 How the program is organised
 ----------------------------
 PART 1  Solvent database        (the data)
 PART 2  CHEM21 ranking rule     (scores -> ranking)
-PART 3  Assessment engine       (the calculations)
+PART 3  Assessment engine       (the calculations, incl. the Eco-Scale)
 PART 4  Suggestion engine       (swaps, blends, starting points)
-PART 5  Report and command line (text output)
+PART 5  Report and command line (text, HTML, PDF, saved methods)
 PART 6  Desktop window          (tkinter interface)
 
 How to run
 ----------
     python green_hptlc_selector.py                    open the window
     python green_hptlc_selector.py --mix "toluene:5, ethyl acetate:4, formic acid:1"
+    python green_hptlc_selector.py --mix "hexane:7, ethyl acetate:3" --mix "heptane:7, ethyl acetate:3"
+    python green_hptlc_selector.py --mix "methanol:7, water:3" --plate rp --pdf report.pdf
     python green_hptlc_selector.py --list             print the solvent table
     python green_hptlc_selector.py --selftest         check the calculations
 
@@ -40,24 +46,38 @@ Sources
 CHEM21 guide : D. Prat et al., Green Chem., 2016, 18, 288-296.
                doi:10.1039/C5GC01008J
 Polarity P'  : L. R. Snyder, J. Chromatogr. Sci., 1978, 16, 223-234.
+Eco-Scale    : A. Galuszka et al., TrAC Trends Anal. Chem., 2012, 37, 61-72.
+               doi:10.1016/j.trac.2012.03.013
+Silica e0    : L. R. Snyder, J. J. Kirkland, J. W. Dolan, Introduction to
+               Modern Liquid Chromatography, 3rd ed., Wiley, 2010.
+GHS labels   : EU CLP harmonised classification as listed by PubChem
+               (retrieved 2026-12-30).
 
 Important limits
 ----------------
-* The solvent data were typed in from the published guide. Check any value
-  against the original paper before citing it.
+* The solvent data were typed in from the published sources. Check any value
+  against the original before citing it.
 * The "green score" is a screening index defined in this program. It is not a
-  published metric. For a thesis or paper, report an established metric
-  (AGREE, GAPI, Analytical Eco-Scale) alongside it.
-* Matching P' matches eluent strength only roughly. Every suggestion must be
-  confirmed on a real plate.
+  published metric. The Analytical Eco-Scale is published, but the figure
+  given here covers the mobile phase and its waste only: add the penalty
+  points of sample preparation and derivatisation for a whole-method score.
+* The "match" figures are heuristics of this program. Matching P' matches
+  eluent strength only roughly. Every suggestion must be confirmed on a real
+  plate.
 """
 
 from __future__ import annotations
 
 import argparse
 import csv
+import datetime
+import html
+import json
 import sys
+import textwrap
 from dataclasses import dataclass, field
+
+__version__ = "2.0.0"
 
 try:  # the window is optional; the calculations work without it
     import tkinter as tk
@@ -248,6 +268,65 @@ POLARITY_CHOICES = {"lip": "Lipophilic, log P above 3", "mid": "Intermediate, lo
 NATURE_CHOICES = {"neutral": "Neutral", "acid": "Acidic", "base": "Basic"}
 ALKANES = ("heptane", "hexane", "cyclohexane")
 
+# Snyder selectivity groups: solvents in one group interact with analytes in a
+# similar way, so swapping inside a group changes the band order least.
+GROUP_NAMES = {
+    "I": "ethers and amines (proton acceptors)",
+    "II": "alcohols (proton donors and acceptors)",
+    "III": "tetrahydrofuran, amides, sulfoxides",
+    "IV": "acetic acid, glycols",
+    "V": "dichloromethane, dichloroethane",
+    "VI": "esters, ketones, nitriles, dioxane",
+    "VII": "aromatics",
+    "VIII": "water, chloroform (strong proton donors)",
+}
+INERT = "inert"   # alkanes and carbon tetrachloride: diluents with no group
+
+# Solvent strength on bare silica, Snyder's e0 (0 = n-alkane; higher = stronger
+# eluent). Only solvents with a commonly tabulated silica value are listed.
+# Published tables differ slightly; these follow Snyder, Kirkland and Dolan.
+ELUENT_STRENGTH = {
+    "heptane": 0.00, "hexane": 0.00, "ccl4": 0.11, "toluene": 0.22, "benzene": 0.25,
+    "chloroform": 0.26, "dcm": 0.30, "ether": 0.43, "mtbe": 0.48, "etoac": 0.48,
+    "dioxane": 0.51, "acn": 0.52, "thf": 0.53, "acetone": 0.53, "ipa": 0.60,
+    "methanol": 0.70,
+}
+
+# GHS hazard labelling for the Analytical Eco-Scale:
+#     solvent -> (number of hazard pictograms, signal word)
+# EU CLP harmonised classification as listed by PubChem, retrieved 2026-12-30.
+# Anisole, 2-MeTHF and CPME have no harmonised entry; theirs is the ECHA
+# notification summary. Supplier safety data sheets can differ: check yours.
+GHS = {
+    "water": (0, ""), "ethanol": (1, "Danger"), "ipa": (2, "Danger"), "butanol": (3, "Danger"),
+    "etoac": (2, "Danger"), "buoac": (2, "Warning"), "acetone": (2, "Danger"), "mek": (2, "Danger"),
+    "methanol": (3, "Danger"), "anisole": (2, "Warning"), "dmc": (1, "Danger"),
+    "heptane": (4, "Danger"), "cyclohexane": (4, "Danger"), "toluene": (3, "Danger"),
+    "thf": (3, "Danger"), "methf": (3, "Danger"), "cpme": (2, "Danger"), "acn": (2, "Danger"),
+    "acoh": (2, "Danger"), "formic": (3, "Danger"), "etlac": (3, "Danger"), "ammonia": (2, "Danger"),
+    "hexane": (4, "Danger"), "dcm": (1, "Warning"), "mtbe": (2, "Danger"), "dioxane": (3, "Danger"),
+    "tea": (3, "Danger"), "ether": (2, "Danger"), "chloroform": (2, "Danger"),
+    "benzene": (3, "Danger"), "ccl4": (2, "Danger"),
+}
+
+# Analytical Eco-Scale penalty points for what happens to the waste.
+WASTE_TREATMENTS = {"recycling": 0, "degradation": 1, "passivation": 2, "none": 3}
+WASTE_LABELS = {"recycling": "Recycled", "degradation": "Degraded", "passivation": "Passivated",
+                "none": "No treatment"}
+
+# Green solvent sets for three-solvent blends: (the two solvents kept at a
+# fixed ratio, the solvent whose share is solved for). On silica the third is
+# the heptane diluent; on RP-18 it is water. The two fixed solvents come from
+# different selectivity groups where possible, so a blend can change the band
+# order at the same polarity.
+TERNARY_SETS = {
+    "np": [(("etoac", "anisole"), "heptane"), (("acetone", "anisole"), "heptane"),
+           (("etoac", "acetone"), "heptane")],
+    "rp": [(("ethanol", "acetone"), "water"), (("ethanol", "ipa"), "water"),
+           (("acetone", "ipa"), "water")],
+}
+TERNARY_RATIOS = ((1, 1), (2, 1), (1, 2))
+
 
 # =============================================================================
 # PART 2  CHEM21 RANKING RULE
@@ -431,6 +510,131 @@ def assess(mixture, plate: str = "np") -> Assessment:
     return a
 
 
+# ---- selectivity and strength on silica ---------------------------------------
+
+UNASSIGNED = "no group"
+
+
+def group_of(solvent: Solvent) -> str:
+    """Snyder group of a solvent, 'inert' for alkanes, 'no group' if unknown."""
+    if solvent.group:
+        return solvent.group
+    return INERT if solvent.key in ALKANES or solvent.key == "ccl4" else UNASSIGNED
+
+
+def selectivity_profile(mixture) -> dict:
+    """Share of the base-solvent volume in each Snyder selectivity group.
+
+    Modifiers are left out, as in the polarity estimate. Example:
+    heptane : ethyl acetate 7:3 -> {"inert": 0.7, "VI": 0.3}
+    """
+    base = [c for c in assess(mixture).components if not c.solvent.modifier]
+    total = sum(c.parts for c in base)
+    profile: dict[str, float] = {}
+    for c in base:
+        g = group_of(c.solvent)
+        profile[g] = profile.get(g, 0.0) + c.parts / total
+    return profile
+
+
+def profile_text(profile: dict) -> str:
+    """{'inert': 0.7, 'VI': 0.3} -> 'inert diluent 70%, group VI 30%'."""
+    words = {INERT: "inert diluent", UNASSIGNED: "no group assigned"}
+    return ", ".join(f"{words.get(g, 'group ' + g)} {round(f * 100)}%"
+                     for g, f in sorted(profile.items(), key=lambda item: -item[1]))
+
+
+def selectivity_overlap(mixture_a, mixture_b) -> float:
+    """How much two mixtures share selectivity groups, 0 (nothing) to 1 (same).
+
+    overlap = sum over groups of min(share in A, share in B)
+    Volume without an assigned group cannot be compared, so it never counts.
+    """
+    pa, pb = selectivity_profile(mixture_a), selectivity_profile(mixture_b)
+    return sum(min(f, pb.get(g, 0.0)) for g, f in pa.items() if g != UNASSIGNED)
+
+
+def silica_strengths(a: Assessment):
+    """Base solvents of an assessment with their silica e0.
+
+    Returns (list of (solvent, e0) sorted weakest first, names with no value).
+    The strongest solvent present largely sets the Rf range on silica, even
+    at a small share, which is why it is listed and not averaged.
+    """
+    known, missing = [], []
+    for c in a.components:
+        if c.solvent.modifier:
+            continue
+        if c.solvent.key in ELUENT_STRENGTH:
+            known.append((c.solvent, ELUENT_STRENGTH[c.solvent.key]))
+        else:
+            missing.append(c.solvent.name)
+    return sorted(known, key=lambda item: item[1]), missing
+
+
+# ---- Analytical Eco-Scale ------------------------------------------------------
+
+@dataclass
+class EcoScale:
+    rows: list = field(default_factory=list)   # (name, mL, amount PP, hazard PP, PP)
+    reagent_pp: int = 0        # solvents of the mobile phase
+    waste_pp: int = 0          # amount of waste + what happens to it
+    energy_pp: int = 0
+    occupational_pp: int = 0
+    other_pp: int = 0          # entered by the user: sample preparation etc.
+    total_pp: int = 0
+    score: int = 100           # 100 - total penalty points
+    label: str = ""
+
+
+def amount_points(ml: float) -> int:
+    """Eco-Scale amount points of a reagent: under 10 mL 1, 10 to 100 mL 2, above 3."""
+    return 1 if ml < 10 else 2 if ml <= 100 else 3
+
+
+def hazard_points(key: str) -> int:
+    """Eco-Scale hazard points: pictograms x 1 ('Warning') or x 2 ('Danger')."""
+    pictograms, signal = GHS[key]
+    return pictograms * (2 if signal == "Danger" else 1)
+
+
+def waste_amount_points(ml: float) -> int:
+    """Eco-Scale waste points: none 0, under 1 mL 1, 1 to 10 mL 3, above 10 mL 5."""
+    return 0 if ml <= 0 else 1 if ml < 1 else 3 if ml <= 10 else 5
+
+
+def eco_scale(mixture, volume: float = 10.0, waste_treatment: str = "none",
+              energy_pp: int = 0, occupational_pp: int = 0, other_pp: int = 0) -> EcoScale:
+    """Analytical Eco-Scale of the mobile phase (Galuszka et al., 2012).
+
+    The Eco-Scale starts at 100 and subtracts penalty points (PP):
+        reagent PP = amount points x hazard points, for every solvent
+        waste PP   = amount points + treatment points
+        energy, occupational hazard and other reagents: given by the user
+    Above 75 is an excellent green analysis, above 50 acceptable, else
+    inadequate.
+
+    volume is the mobile phase prepared for one run, in mL; all of it is
+    counted as waste. The defaults describe a closed developing chamber
+    (occupational hazard 0), under 0.1 kWh per sample (energy 0) and waste that
+    is not treated (3).
+    """
+    a = assess(mixture)
+    e = EcoScale(energy_pp=int(energy_pp), occupational_pp=int(occupational_pp), other_pp=int(other_pp))
+    if a.total_parts == 0:
+        return e
+    for c in a.components:
+        ml = c.fraction * volume
+        amount, hazard = amount_points(ml), hazard_points(c.solvent.key)
+        e.rows.append((c.solvent.name, ml, amount, hazard, amount * hazard))
+    e.reagent_pp = sum(row[4] for row in e.rows)
+    e.waste_pp = waste_amount_points(volume) + WASTE_TREATMENTS[waste_treatment]
+    e.total_pp = e.reagent_pp + e.waste_pp + e.energy_pp + e.occupational_pp + e.other_pp
+    e.score = max(0, 100 - e.total_pp)
+    e.label = "Excellent green analysis" if e.score > 75 else "Acceptable green analysis" if e.score > 50 else "Inadequate green analysis"
+    return e
+
+
 # =============================================================================
 # PART 4  SUGGESTION ENGINE
 # =============================================================================
@@ -452,6 +656,64 @@ def replace_solvent(mixture, old: str, new: str):
     return [x for x in out if x is not None]
 
 
+def swap_match(old: Solvent, new: Solvent, plate: str = "np"):
+    """How closely a replacement behaves like the solvent it replaces.
+
+    Returns (points from 0 to 100, explanation), or (None, explanation) for
+    acid and base modifiers, which act through their acidity and not through
+    polarity.
+
+    The points are a heuristic of this tool, built from three comparisons:
+        polarity     full marks at the same P', none at a difference of 2
+        selectivity  full marks in the same Snyder group, none in another
+        strength     full marks at the same silica e0, none at a difference
+                     of 0.3 (silica plates only)
+    weighted 50 : 30 : 20 on silica and 60 : 40 on RP-18. A comparison that
+    cannot be made (no value) earns half marks for polarity and strength and
+    a third for selectivity.
+    """
+    if old.modifier or new.modifier:
+        return None, "Modifiers act through their acid or base strength, so no match figure is given."
+    on_silica = plate == "np"
+    w_pol, w_sel, w_str = (50, 30, 20) if on_silica else (60, 40, 0)
+    notes = []
+
+    if old.polarity is None or new.polarity is None:
+        pol = 0.5
+        notes.append("polarity cannot be compared (no P' value)")
+    else:
+        d = new.polarity - old.polarity
+        pol = max(0.0, 1 - abs(d) / 2)
+        notes.append(f"P' {new.polarity:.1f} against {old.polarity:.1f}"
+                     + ("" if abs(d) < 0.25 else ", more polar" if d > 0 else ", less polar"))
+
+    g_old, g_new = group_of(old), group_of(new)
+    if UNASSIGNED in (g_old, g_new):
+        sel = 1 / 3
+        notes.append("selectivity group not assigned")
+    elif g_old == g_new:
+        sel = 1.0
+        notes.append("both inert diluents" if g_old == INERT else f"same selectivity group ({g_old})")
+    else:
+        sel = 0.0
+        notes.append(f"different selectivity group ({g_new} against {g_old}), so re-check the band order")
+
+    strength = 0.0
+    if on_silica:
+        e_old, e_new = ELUENT_STRENGTH.get(old.key), ELUENT_STRENGTH.get(new.key)
+        if e_old is None or e_new is None:
+            strength = 0.5
+            notes.append("no silica e0 to compare")
+        else:
+            d = e_new - e_old
+            strength = max(0.0, 1 - abs(d) / 0.3)
+            notes.append(f"silica e0 {e_new:.2f} against {e_old:.2f}"
+                         + ("" if abs(d) < 0.05 else ": stronger, so start with a smaller share" if d > 0
+                            else ": weaker, so start with a larger share"))
+    points = round(w_pol * pol + w_sel * sel + w_str * strength)
+    return points, "; ".join(notes)
+
+
 def suggest_swaps(mixture, plate: str = "np"):
     """Greener one-for-one replacements for each solvent in the mixture."""
     before = assess(mixture, plate)
@@ -459,9 +721,10 @@ def suggest_swaps(mixture, plate: str = "np"):
     for c in before.components:
         for new_key, why in SWAPS.get(c.solvent.key, []):
             new_mix = replace_solvent(mixture, c.solvent.key, new_key)
+            match, match_text = swap_match(c.solvent, SOLVENTS[new_key], plate)
             out.append({"old": c.solvent, "new": SOLVENTS[new_key], "why": why,
                         "before": before.score, "after": assess(new_mix, plate).score,
-                        "mixture": new_mix})
+                        "mixture": new_mix, "match": match, "match_text": match_text})
     return out
 
 
@@ -495,9 +758,88 @@ def suggest_blends(mixture, plate: str = "np"):
         new_mix += [(c.solvent.key, round(c.fraction * 100, 1)) for c in modifiers]
         b = assess(new_mix, plate)
         blends.append({"mixture": new_mix, "score": b.score, "before": a.score,
-                       "verdict": b.verdict_label, "rank": b.verdict_rank})
-    blends.sort(key=lambda b: -b["score"])
+                       "verdict": b.verdict_label, "rank": b.verdict_rank,
+                       "overlap": selectivity_overlap(mixture, new_mix)})
+    blends.sort(key=lambda b: (-b["score"], -b["overlap"]))
     return a.polarity, blends[:5], [c.solvent.name for c in modifiers]
+
+
+def suggest_ternary(mixture, plate: str = "np"):
+    """Three-solvent green blends with the same polarity P' as the mixture.
+
+    Two solvents A and B are kept at a fixed ratio (1:1, 2:1 or 1:2). Their
+    joint polarity P'(AB) is the volume-weighted mean. The share t of the
+    third solvent C then follows from
+        target = t * P'(C) + (1 - t) * P'(AB)
+        t      = (target - P'(AB)) / (P'(C) - P'(AB))
+    For each solvent set, the ratio whose selectivity groups overlap most with
+    the original mixture is kept. Modifiers stay at their share.
+
+    A third solvent gives one more thing to adjust: the polarity can stay
+    fixed while the A : B ratio changes the selectivity.
+    """
+    a = assess(mixture, plate)
+    if a.polarity is None:
+        return []
+    modifiers = [c for c in a.components if c.solvent.modifier]
+    base_share = 1 - sum(c.fraction for c in modifiers)
+    current = {c.solvent.key for c in a.components if not c.solvent.modifier}
+    out = []
+    for (first, second), third in TERNARY_SETS[plate]:
+        if {first, second, third} == current:    # that is the mixture we already have
+            continue
+        best = None
+        for r1, r2 in TERNARY_RATIOS:
+            p_pair = (r1 * SOLVENTS[first].polarity + r2 * SOLVENTS[second].polarity) / (r1 + r2)
+            t = (a.polarity - p_pair) / (SOLVENTS[third].polarity - p_pair)
+            shares = {third: t, first: (1 - t) * r1 / (r1 + r2), second: (1 - t) * r2 / (r1 + r2)}
+            if min(shares.values()) < 0.05:      # target out of range, or a trace component
+                continue
+            order = (third, first, second) if plate == "np" else (first, second, third)
+            new_mix = [(k, round(shares[k] * base_share * 100, 1)) for k in order]
+            new_mix += [(c.solvent.key, round(c.fraction * 100, 1)) for c in modifiers]
+            b = assess(new_mix, plate)
+            option = {"mixture": new_mix, "score": b.score, "before": a.score,
+                      "verdict": b.verdict_label, "rank": b.verdict_rank,
+                      "overlap": selectivity_overlap(mixture, new_mix)}
+            if best is None or (option["overlap"], option["score"]) > (best["overlap"], best["score"]):
+                best = option
+        if best:
+            out.append(best)
+    out.sort(key=lambda b: (-b["score"], -b["overlap"]))
+    return out
+
+
+def all_options(mixture, plate: str = "np"):
+    """Every greener option for a mixture as one list, ready to display.
+
+    Each item has: type, proposal, before, after, result, match, why, mixture,
+    rank. Returns (list, target P' or None, names of the modifiers kept).
+    """
+    options = []
+    for s in suggest_swaps(mixture, plate):
+        options.append({
+            "type": "Swap one solvent", "proposal": f"{s['old'].name}  ->  {s['new'].name}",
+            "before": s["before"], "after": s["after"],
+            "result": f"{RANKS[s['old'].rank]['label']} to {RANKS[s['new'].rank]['label'].lower()}",
+            "match": "-" if s["match"] is None else f"{s['match']} / 100",
+            "why": f"{s['why']}  Match: {s['match_text']}.".replace("..", "."),
+            "mixture": s["mixture"], "rank": s["new"].rank})
+    target, blends, kept = suggest_blends(mixture, plate)
+    ternary = suggest_ternary(mixture, plate)
+    for kind, items in (("Same-polarity blend", blends), ("Three-solvent blend", ternary)):
+        for b in items:
+            why = (f"{'Two' if kind.startswith('Same') else 'Three'}-solvent green blend calculated to match "
+                   f"P' {target:.1f}. Selectivity: {profile_text(selectivity_profile(b['mixture']))}, which "
+                   f"overlaps {round(b['overlap'] * 100)}% with the original. Polarity matches strength only "
+                   "roughly, so confirm on a plate.")
+            if kind.startswith("Three"):
+                why += " Changing the ratio of the two stronger solvents adjusts selectivity at the same polarity."
+            options.append({
+                "type": kind, "proposal": ratio_text(b["mixture"]), "before": b["before"], "after": b["score"],
+                "result": b["verdict"], "match": f"{round(b['overlap'] * 100)}% groups",
+                "why": why, "mixture": b["mixture"], "rank": b["rank"]})
+    return options, target, kept
 
 
 def suggest_starters(plate: str, polarity: str, nature: str):
@@ -552,11 +894,30 @@ def composition_text(a: Assessment) -> str:
                      for r in RANKS if a.rank_fractions[r] > 0)
 
 
-def format_report(mixture, plate="np", volume=10.0, runs_per_year=0, baseline=None) -> str:
-    """Plain-text report for a lab notebook or thesis appendix."""
+def eco_scale_lines(e: EcoScale, volume: float, waste_treatment: str = "none") -> list:
+    """The Eco-Scale penalty-point table as text lines."""
+    out = [f"{'Reagent':<26}{'mL':>8}{'Amount':>9}{'Hazard':>9}{'PP':>7}"]
+    for name, ml, amount, hazard, pp in e.rows:
+        out.append(f"{name:<26}{ml:>8.2f}{amount:>9}{hazard:>9}{pp:>7}")
+    waste = f"Waste: {fmt(volume)} mL, {WASTE_LABELS[waste_treatment].lower()}"
+    for label, pp in ((waste, e.waste_pp), ("Energy", e.energy_pp), ("Occupational hazard", e.occupational_pp),
+                      ("Other reagents (entered)", e.other_pp), ("Total penalty points", e.total_pp)):
+        out.append(f"{label:<52}{pp:>7}")
+    out.append(f"Eco-Scale = 100 - {e.total_pp} = {e.score}   {e.label}")
+    return out
+
+
+def format_report(mixture, plate="np", volume=10.0, runs_per_year=0, baseline=None, eco_options=None) -> str:
+    """Plain-text report for a lab notebook or thesis appendix.
+
+    eco_options : optional dict of eco_scale() settings, for example
+                  {"waste_treatment": "recycling", "other_pp": 4}
+    """
     a = assess(mixture, plate)
     if a.total_parts == 0:
         return "No mobile phase entered yet."
+    eco_options = eco_options or {}
+    e = eco_scale(mixture, volume, **eco_options)
     line = "-" * 72
     out = ["GREEN MOBILE PHASE REPORT (HPTLC)", line,
            f"Mobile phase : {mixture_name(mixture)}",
@@ -569,6 +930,16 @@ def format_report(mixture, plate="np", volume=10.0, runs_per_year=0, baseline=No
     if a.polarity is not None:
         excl = f" (without {lower_first(', '.join(a.polarity_excluded))})" if a.polarity_excluded else ""
         out.append(f"Polarity P'  : {a.polarity:.1f}{excl}")
+    profile = selectivity_profile(mixture)
+    if profile:
+        out.append(f"Selectivity  : {profile_text(profile)}")
+    if plate == "np":
+        known, missing = silica_strengths(a)
+        if known:
+            text = ", ".join(f"{lower_first(s.name)} {e0:.2f}" for s, e0 in known)
+            none = f"  (no value: {', '.join(lower_first(n) for n in missing)})" if missing else ""
+            out.append(f"Silica e0    : {text}{none}")
+    out.append(f"Eco-Scale    : {e.score} / 100 for the mobile phase and its waste  ({e.label.lower()})")
 
     out += ["", f"{'Component':<26}{'CHEM21 ranking':<18}{'S':>3}{'H':>3}{'E':>3}{'P':>6}{'% v/v':>8}{'mL':>8}", line]
     for c in a.components:
@@ -581,6 +952,9 @@ def format_report(mixture, plate="np", volume=10.0, runs_per_year=0, baseline=No
 
     out += ["", "Flags"]
     out += [f"  [{RANKS[level]['label']}] {text}" if level in (HH, HAZ) else f"  - {text}" for level, text in a.flags]
+
+    out += ["", "Analytical Eco-Scale (mobile phase and its waste)", line]
+    out += eco_scale_lines(e, volume, eco_options.get("waste_treatment", "none"))
 
     if runs_per_year > 0:
         out += ["", f"Solvent use at {runs_per_year} runs per year, {fmt(volume)} mL per run"]
@@ -595,7 +969,8 @@ def format_report(mixture, plate="np", volume=10.0, runs_per_year=0, baseline=No
         if b.total_parts:
             out += ["", "Compared with the baseline", line,
                     f"{'':<16}{'Baseline':>14}{'Current':>14}",
-                    f"{'Green score':<16}{b.score:>14}{a.score:>14}"]
+                    f"{'Green score':<16}{b.score:>14}{a.score:>14}",
+                    f"{'Eco-Scale':<16}{eco_scale(b_mix, volume, **eco_options).score:>14}{e.score:>14}"]
             for label, x, y in (("Safety", b.safety, a.safety), ("Health", b.health, a.health),
                                 ("Environment", b.env, a.env), ("Polarity P'", b.polarity, a.polarity)):
                 out.append(f"{label:<16}{(f'{x:.1f}' if x is not None else '-'):>14}{(f'{y:.1f}' if y is not None else '-'):>14}")
@@ -606,8 +981,324 @@ def format_report(mixture, plate="np", volume=10.0, runs_per_year=0, baseline=No
             "Green Chem. 2016, 18, 288). Green score = volume-weighted points",
             "(recommended 100, problematic 50, hazardous 15, highly hazardous 0);",
             "a screening index of this tool, not a published metric. P' = volume-",
-            "weighted Snyder polarity index of the base solvents. Confirm on a plate."]
+            "weighted Snyder polarity index of the base solvents. Eco-Scale after",
+            "Galuszka et al., TrAC 2012, 37, 61: reagent PP = amount points x hazard",
+            "points (GHS pictograms x 1 for Warning, x 2 for Danger). It covers the",
+            "mobile phase and its waste only; add sample preparation and",
+            "derivatisation for a whole-method score. Confirm on a plate."]
     return "\n".join(out)
+
+
+# ---- several methods: compare, save, reload -------------------------------------
+# A method is a dict: {"name", "plate", "volume", "runs", "mixture"}.
+
+METHODS_FORMAT = "green-hptlc-methods"
+
+
+def make_method(name, mixture, plate="np", volume=10.0, runs=0) -> dict:
+    return {"name": name or mixture_name(mixture), "plate": plate, "volume": float(volume),
+            "runs": int(runs), "mixture": [(k, float(p)) for k, p in mixture]}
+
+
+def comparison_rows(methods, eco_options=None):
+    """One row per method: the figures needed to compare them."""
+    rows = []
+    for m in methods:
+        a = assess(m["mixture"], m["plate"])
+        e = eco_scale(m["mixture"], m["volume"], **(eco_options or {}))
+        rows.append({"name": m["name"], "mixture": mixture_name(m["mixture"]), "plate": m["plate"],
+                     "verdict": a.verdict_label, "rank": a.verdict_rank, "score": a.score,
+                     "eco": e.score, "polarity": a.polarity,
+                     "hazardous": a.rank_fractions[HAZ] + a.rank_fractions[HH],
+                     "selectivity": profile_text(selectivity_profile(m["mixture"]))})
+    return rows
+
+
+def comparison_text(methods, eco_options=None) -> str:
+    """Side-by-side table of several mobile phases."""
+    rows = [r for r in comparison_rows(methods, eco_options) if r["score"] is not None]
+    if not rows:
+        return "No mobile phases to compare yet."
+    line = "-" * 72
+    out = ["COMPARISON OF MOBILE PHASES (HPTLC)", line,
+           f"{'#':<4}{'Verdict':<20}{'Green score':>12}{'Eco-Scale':>11}{'P':>7}{'Hazardous':>12}", line]
+    for i, r in enumerate(rows, start=1):
+        pol = f"{r['polarity']:.1f}" if r["polarity"] is not None else "-"
+        out.append(f"{i:<4}{r['verdict']:<20}{r['score']:>12}{r['eco']:>11}{pol:>7}{round(r['hazardous'] * 100):>11}%")
+    out.append("")
+    for i, r in enumerate(rows, start=1):
+        label = "" if r["name"] == r["mixture"] else f"{r['name']}: "
+        out.append(f"{i}. {label}{r['mixture']}  [{'silica' if r['plate'] == 'np' else 'RP-18'}]")
+        out.append(f"   Selectivity: {r['selectivity']}")
+    best = max(rows, key=lambda r: (r["score"], r["eco"]))
+    out += ["", f"Highest green score: no. {rows.index(best) + 1} ({best['score']} / 100, Eco-Scale {best['eco']}).",
+            "Green score and Eco-Scale can disagree: the Eco-Scale counts hazard",
+            "pictograms, so it does not tell a suspected carcinogen from a flammable",
+            "liquid. Read the verdict and the flags before choosing."]
+    return "\n".join(out)
+
+
+def methods_to_json(methods) -> str:
+    data = {"format": METHODS_FORMAT, "version": 1, "methods": [
+        {"name": m["name"], "plate": m["plate"], "volume": m["volume"], "runs": m["runs"],
+         "mixture": [{"solvent": k, "parts": p} for k, p in m["mixture"]]} for m in methods]}
+    return json.dumps(data, indent=2)
+
+
+def methods_from_json(text: str) -> list:
+    """Read methods saved by methods_to_json. Raises ValueError on a bad file."""
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as err:
+        raise ValueError(f"Not a methods file: {err}") from None
+    if not isinstance(data, dict) or data.get("format") != METHODS_FORMAT:
+        raise ValueError("Not a methods file saved by this tool.")
+    methods = []
+    for item in data.get("methods", []):
+        mixture = []
+        for comp in item.get("mixture", []):
+            if comp.get("solvent") not in SOLVENTS:
+                raise ValueError(f"Unknown solvent '{comp.get('solvent')}' in the methods file.")
+            mixture.append((comp["solvent"], float(comp["parts"])))
+        plate = item.get("plate", "np")
+        if plate not in PLATES:
+            raise ValueError(f"Unknown plate '{plate}' in the methods file.")
+        methods.append(make_method(item.get("name", ""), mixture, plate,
+                                   item.get("volume", 10.0), item.get("runs", 0)))
+    return methods
+
+
+def save_methods(path, methods):
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(methods_to_json(methods) + "\n")
+
+
+def load_methods(path) -> list:
+    with open(path, encoding="utf-8") as f:
+        return methods_from_json(f.read())
+
+
+# ---- full report as text, HTML and PDF ------------------------------------------
+
+def options_text(mixture, plate="np") -> str:
+    """The greener options of one mixture as text."""
+    options, target, _ = all_options(mixture, plate)
+    if not options:
+        return "Greener options\n  None found. Keep any problematic share as low as the separation allows."
+    out = ["Greener options" + (f" (blends target P' {target:.1f})" if target is not None else "")]
+    for o in options:
+        out.append(f"  [{o['type']}] {o['proposal']}")
+        out.append(f"      green score {o['before']} -> {o['after']}, {o['result'].lower()}, match {o['match']}")
+        out += textwrap.wrap(o["why"], 78, initial_indent="      ", subsequent_indent="      ")
+    return "\n".join(out)
+
+
+def full_text_report(methods, eco_options=None) -> str:
+    """Comparison (when there are several methods), then each method in full."""
+    parts = [comparison_text(methods, eco_options)] if len(methods) > 1 else []
+    for m in methods:
+        parts.append(format_report(m["mixture"], m["plate"], m["volume"], m["runs"], eco_options=eco_options))
+        parts.append(options_text(m["mixture"], m["plate"]))
+    return ("\n\n" + "=" * 72 + "\n\n").join(parts) if len(methods) > 1 else "\n\n".join(parts)
+
+
+HTML_STYLE = """
+body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#14221c;background:#fafbf9;
+     max-width:60rem;margin:2rem auto;padding:0 1.25rem;line-height:1.5}
+h1{font-size:1.6rem;margin:0 0 .25rem} h2{font-size:1.2rem;margin:2.25rem 0 .5rem;border-top:1px solid #cdd6cf;padding-top:1rem}
+h3{font-size:1rem;margin:1.25rem 0 .4rem} p.meta,td.note,.small{color:#55665d;font-size:.9rem}
+table{border-collapse:collapse;width:100%;margin:.4rem 0 .8rem;font-size:.93rem}
+th,td{text-align:left;padding:.35rem .6rem;border-bottom:1px solid #cdd6cf;vertical-align:top}
+th{font-weight:600;background:#edf0ec} td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+.pill{display:inline-block;color:#fff;font-weight:600;padding:.1rem .6rem;border-radius:1rem;font-size:.9rem}
+.big{font-size:2.2rem;font-weight:700;line-height:1} .cards{display:flex;gap:2rem;flex-wrap:wrap;margin:.8rem 0}
+ul{padding-left:1.2rem;margin:.3rem 0} li{margin:.25rem 0}
+@media print{body{background:#fff;margin:0} h2{break-before:auto} table{break-inside:avoid}}
+"""
+
+
+def report_html(methods, eco_options=None) -> str:
+    """The full report as one self-contained HTML page (print it to get a PDF)."""
+    esc = html.escape
+    eco_options = eco_options or {}
+    treatment = eco_options.get("waste_treatment", "none")
+
+    def table(headings, rows, numeric=()):
+        cells = "".join(f"<th{' class=num' if i in numeric else ''}>{esc(h)}</th>" for i, h in enumerate(headings))
+        body = ""
+        for row in rows:
+            body += "<tr>" + "".join(f"<td{' class=num' if i in numeric else ''}>{c}</td>" for i, c in enumerate(row)) + "</tr>"
+        return f"<table><thead><tr>{cells}</tr></thead><tbody>{body}</tbody></table>"
+
+    def pill(rank, label):
+        return f'<span class="pill" style="background:{RANKS[rank]["colour"]}">{esc(label)}</span>'
+
+    out = ["<!DOCTYPE html>", '<html lang="en"><head><meta charset="utf-8">',
+           '<meta name="viewport" content="width=device-width, initial-scale=1">',
+           "<title>Green mobile phase report (HPTLC)</title>", f"<style>{HTML_STYLE}</style></head><body>",
+           "<h1>Green mobile phase report (HPTLC)</h1>",
+           f'<p class="meta">Written on {datetime.date.today().isoformat()} by the green mobile phase selector, '
+           f"version {__version__}.</p>"]
+
+    live = [m for m in methods if assess(m["mixture"], m["plate"]).total_parts]
+    if not live:
+        out.append("<p>No mobile phase entered yet.</p>")
+    if len(live) > 1:
+        rows = comparison_rows(live, eco_options)
+        out.append("<h2>Comparison</h2>")
+        out.append(table(["#", "Mobile phase", "Plate", "Verdict", "Green score", "Eco-Scale", "P′", "Hazardous"],
+                         [[i, esc(r["mixture"]), "Silica" if r["plate"] == "np" else "RP-18", pill(r["rank"], r["verdict"]),
+                           r["score"], r["eco"], "-" if r["polarity"] is None else f"{r['polarity']:.1f}",
+                           f"{round(r['hazardous'] * 100)}%"] for i, r in enumerate(rows, start=1)],
+                         numeric=(0, 4, 5, 6, 7)))
+        out.append('<p class="small">Green score and Eco-Scale can disagree: the Eco-Scale counts hazard pictograms, '
+                   "so it does not tell a suspected carcinogen from a flammable liquid. Read the verdict and the "
+                   "flags before choosing.</p>")
+
+    for number, m in enumerate(live, start=1):
+        mix, plate, volume = m["mixture"], m["plate"], m["volume"]
+        a, e = assess(mix, plate), eco_scale(mix, volume, **eco_options)
+        heading = f"{number}. " if len(live) > 1 else ""
+        out.append(f"<h2>{heading}{esc(mixture_name(mix))}</h2>")
+        out.append(f"<p>{pill(a.verdict_rank, a.verdict_label)} {esc(a.verdict_text)} "
+                   f'<span class="small">Plate: {esc(PLATES[plate])}.</span></p>')
+        out.append('<div class="cards">'
+                   f'<div><div class="big" style="color:{RANKS[a.verdict_rank]["colour"]}">{a.score}</div>'
+                   '<div class="small">green score out of 100</div></div>'
+                   f'<div><div class="big">{e.score}</div><div class="small">Analytical Eco-Scale, mobile phase '
+                   f"and waste<br>{esc(e.label)}</div></div>"
+                   + (f'<div><div class="big">{a.polarity:.1f}</div><div class="small">polarity P′</div></div>'
+                      if a.polarity is not None else "") + "</div>")
+        facts = [f"Composition: {esc(composition_text(a))}."]
+        if a.safety is not None:
+            facts.append(f"CHEM21 means: safety {a.safety:.1f}, health {a.health:.1f}, environment {a.env:.1f} (1 best, 10 worst).")
+        profile = selectivity_profile(mix)
+        if profile:
+            facts.append(f"Selectivity: {esc(profile_text(profile))}.")
+        known, missing = silica_strengths(a)
+        if plate == "np" and known:
+            facts.append("Strength on silica (e0): " + esc(", ".join(f"{lower_first(s.name)} {e0:.2f}" for s, e0 in known))
+                         + (esc(f"; no value for {', '.join(lower_first(n) for n in missing)}") if missing else "") + ".")
+        out.append("<ul>" + "".join(f"<li>{f}</li>" for f in facts) + "</ul>")
+
+        out.append("<h3>Components</h3>")
+        out.append(table(["Solvent", "CHEM21 ranking", "S", "H", "E", "P′", "Group", "% v/v", "mL"],
+                         [[esc(c.solvent.name), pill(c.solvent.rank, RANKS[c.solvent.rank]["label"]),
+                           *("-" if x is None else x for x in (c.solvent.safety, c.solvent.health, c.solvent.env)),
+                           "-" if c.solvent.polarity is None else f"{c.solvent.polarity:.1f}",
+                           esc(group_of(c.solvent)), f"{c.fraction * 100:.1f}", f"{c.fraction * volume:.2f}"]
+                          for c in a.components], numeric=(2, 3, 4, 5, 7, 8)))
+
+        out.append("<h3>Flags</h3><ul>" + "".join(
+            f"<li>{pill(level, RANKS[level]['label']) + ' ' if level in (HH, HAZ) else ''}{esc(text)}</li>"
+            for level, text in a.flags) + "</ul>")
+
+        out.append("<h3>Analytical Eco-Scale (mobile phase and its waste)</h3>")
+        eco_rows = [[esc(name), f"{ml:.2f}", amount, hazard, pp] for name, ml, amount, hazard, pp in e.rows]
+        eco_rows += [[esc(f"Waste: {fmt(volume)} mL, {WASTE_LABELS[treatment].lower()}"), "", "", "", e.waste_pp],
+                     ["Energy", "", "", "", e.energy_pp], ["Occupational hazard", "", "", "", e.occupational_pp],
+                     ["Other reagents (entered)", "", "", "", e.other_pp],
+                     ["<strong>Total penalty points</strong>", "", "", "", f"<strong>{e.total_pp}</strong>"]]
+        out.append(table(["Reagent", "mL", "Amount points", "Hazard points", "Penalty points"], eco_rows, numeric=(1, 2, 3, 4)))
+        out.append(f"<p>Eco-Scale = 100 − {e.total_pp} = <strong>{e.score}</strong>. {esc(e.label)}.</p>")
+
+        if m["runs"] > 0:
+            out.append(f"<h3>Solvent use at {m['runs']} runs per year, {fmt(volume)} mL per run</h3>")
+            out.append(table(["CHEM21 ranking", "Litres per year"],
+                             [[RANKS[r]["label"], f"{a.rank_fractions[r] * volume * m['runs'] / 1000:.2f}"]
+                              for r in RANKS if a.rank_fractions[r] > 0], numeric=(1,)))
+
+        options, target, _ = all_options(mix, plate)
+        out.append("<h3>Greener options</h3>")
+        if options:
+            out.append(table(["Type", "Proposal", "Green score", "Result", "Match", "Reasoning"],
+                             [[esc(o["type"]), esc(o["proposal"]), f"{o['before']} → {o['after']}", esc(o["result"]),
+                               esc(o["match"]), f'<span class="small">{esc(o["why"])}</span>'] for o in options]))
+        else:
+            out.append("<p>None found. Keep any problematic share as low as the separation allows.</p>")
+
+    out.append("<h2>Method and limits</h2>")
+    out.append('<p class="small">Rankings and safety, health and environment scores come from the CHEM21 solvent guide '
+               "(Prat et al., Green Chem. 2016, 18, 288). The green score is the volume-weighted sum of points "
+               "(recommended 100, problematic 50, hazardous 15, highly hazardous 0); it is a screening index of this "
+               "tool, not a published metric. P′ is the volume-weighted Snyder polarity index of the base solvents. "
+               "The Analytical Eco-Scale follows Gałuszka et al. (TrAC 2012, 37, 61): reagent penalty points are "
+               "amount points times hazard points, where hazard points are the number of GHS pictograms, doubled for "
+               "the signal word Danger. The figure covers the mobile phase and its waste only; add sample preparation "
+               "and derivatisation for a whole-method score. Match figures are heuristics of this tool. Every "
+               "suggestion has to be confirmed on a real plate.</p>")
+    out.append("</body></html>")
+    return "\n".join(out)
+
+
+PDF_REPLACEMENTS = {"′": "'", "→": "->", "−": "-", "–": "-", "—": "-", "×": "x", "ł": "l", "“": '"', "”": '"', "’": "'"}
+
+
+def text_to_pdf(text: str, path, title: str = "Green mobile phase report (HPTLC)"):
+    """Write plain text as a PDF file (A4, fixed-width type), with no library.
+
+    A PDF is a list of numbered objects followed by a table saying where each
+    one starts. This writes the smallest useful set: the catalogue, the page
+    list, one font, and for every page the page itself and its text.
+    """
+    width, height, margin, size, leading = 595, 842, 50, 9, 11.5
+    columns = int((width - 2 * margin) / (size * 0.6))        # Courier: every character is 0.6 em wide
+    per_page = int((height - 2 * margin) / leading)
+    for old, new in PDF_REPLACEMENTS.items():
+        text = text.replace(old, new)
+    lines = []
+    for raw in text.split("\n"):
+        indent = " " * (len(raw) - len(raw.lstrip(" ")) + 2)
+        lines += textwrap.wrap(raw, columns, subsequent_indent=indent) or [""]
+    pages = [lines[i:i + per_page] for i in range(0, len(lines), per_page)] or [[""]]
+
+    def pdf_string(s):
+        s = s.encode("latin-1", "replace").decode("latin-1")
+        return s.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+    objects = {1: "<< /Type /Catalog /Pages 2 0 R >>",
+               3: "<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>"}
+    kids = []
+    for n, page in enumerate(pages):
+        page_id, content_id = 4 + 2 * n, 5 + 2 * n
+        kids.append(f"{page_id} 0 R")
+        body = [f"BT /F1 {size} Tf {leading} TL {margin} {height - margin - size} Td"]
+        body += [f"({pdf_string(line)}) Tj T*" for line in page]
+        body.append(f"ET BT /F1 7 Tf {margin} 28 Td (Page {n + 1} of {len(pages)}) Tj ET")
+        stream = "\n".join(body)
+        objects[page_id] = (f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} {height}] "
+                            f"/Resources << /Font << /F1 3 0 R >> >> /Contents {content_id} 0 R >>")
+        objects[content_id] = f"<< /Length {len(stream.encode('latin-1'))} >>\nstream\n{stream}\nendstream"
+    objects[2] = f"<< /Type /Pages /Kids [{' '.join(kids)}] /Count {len(pages)} >>"
+    info_id = max(objects) + 1
+    objects[info_id] = f"<< /Title ({pdf_string(title)}) /Producer (green_hptlc_selector {__version__}) >>"
+
+    data = bytearray(b"%PDF-1.4\n")
+    offsets = {}
+    for number in sorted(objects):
+        offsets[number] = len(data)
+        data += f"{number} 0 obj\n{objects[number]}\nendobj\n".encode("latin-1")
+    xref = len(data)
+    data += f"xref\n0 {info_id + 1}\n0000000000 65535 f \n".encode("latin-1")
+    for number in range(1, info_id + 1):
+        data += f"{offsets[number]:010d} 00000 n \n".encode("latin-1")
+    data += f"trailer\n<< /Size {info_id + 1} /Root 1 0 R /Info {info_id} 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode("latin-1")
+    with open(path, "wb") as f:
+        f.write(data)
+    return len(pages)
+
+
+def save_report(path, methods, eco_options=None):
+    """Write the full report; the file ending picks the format (.html, .pdf, else text)."""
+    lower = str(path).lower()
+    if lower.endswith((".html", ".htm")):
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(report_html(methods, eco_options))
+    elif lower.endswith(".pdf"):
+        text_to_pdf(full_text_report(methods, eco_options), path)
+    else:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(full_text_report(methods, eco_options) + "\n")
 
 
 def build_aliases():
@@ -648,25 +1339,19 @@ def solvent_table_rows():
                      "-" if s.safety is None else s.safety, "-" if s.health is None else s.health,
                      "-" if s.env is None else s.env,
                      "-" if s.polarity is None else f"{s.polarity:.1f}",
-                     s.group or "-", "-" if s.bp is None else s.bp, s.note])
+                     s.group or "-",
+                     f"{ELUENT_STRENGTH[s.key]:.2f}" if s.key in ELUENT_STRENGTH else "-",
+                     hazard_points(s.key),
+                     "-" if s.bp is None else s.bp, s.note])
     return rows
 
 
-TABLE_HEADINGS = ["Solvent", "Final ranking", "Default ranking", "S", "H", "E", "P'", "Group", "bp C", "Note"]
+TABLE_HEADINGS = ["Solvent", "Final ranking", "Default ranking", "S", "H", "E", "P'", "Group", "e0",
+                  "Eco PP", "bp C", "Note"]
 
 
-def print_cli(mixture, plate, volume, runs):
-    print(format_report(mixture, plate, volume, runs))
-    swaps = suggest_swaps(mixture, plate)
-    if swaps:
-        print("\nGreener swaps")
-        for s in swaps:
-            print(f"  {s['old'].name} -> {s['new'].name}   score {s['before']} -> {s['after']}\n      {s['why']}")
-    target, blends, kept = suggest_blends(mixture, plate)
-    if blends:
-        print(f"\nGreen blends at the same polarity (target P' {target:.1f})")
-        for b in blends:
-            print(f"  {ratio_text(b['mixture'])}   score {b['score']}  [{b['verdict']}]")
+def print_cli(mixture, plate, volume, runs, eco_options=None):
+    print(full_text_report([make_method("", mixture, plate, volume, runs)], eco_options))
 
 
 def self_test():
@@ -694,6 +1379,31 @@ def self_test():
     assert all("acoh" not in dict(s["mixture"]) for s in suggest_starters("np", "pol", "base"))
     # 6. Text parsing.
     assert parse_mixture("Toluene:5, ethyl acetate:4, HCOOH:1") == [("toluene", 5.0), ("etoac", 4.0), ("formic", 1.0)]
+    # 7. Every solvent has GHS labelling, and e0 values are only given for known solvents.
+    assert set(GHS) == set(SOLVENTS) and set(ELUENT_STRENGTH) <= set(SOLVENTS)
+    # 8. Eco-Scale, worked example: toluene : ethyl acetate : formic acid 5:4:1, 10 mL.
+    #    Each solvent is under 10 mL (amount 1). Hazard: toluene 3 pictograms x Danger 2 = 6,
+    #    ethyl acetate 2 x 2 = 4, formic acid 3 x 2 = 6. Waste: 10 mL (3) + no treatment (3).
+    e = eco_scale([("toluene", 5), ("etoac", 4), ("formic", 1)], 10)
+    assert (e.reagent_pp, e.waste_pp, e.total_pp, e.score) == (16, 6, 22, 78), e
+    assert eco_scale([("water", 1)], 10, waste_treatment="recycling").score == 97
+    # 9. Selectivity: heptane : ethyl acetate 7:3 is 70% inert diluent, 30% group VI.
+    profile = selectivity_profile([("heptane", 7), ("etoac", 3)])
+    assert abs(profile[INERT] - 0.7) < 1e-9 and abs(profile["VI"] - 0.3) < 1e-9
+    assert abs(selectivity_overlap([("hexane", 7), ("etoac", 3)], [("heptane", 7), ("etoac", 3)]) - 1) < 1e-9
+    # 10. Hexane -> heptane is a perfect match; a change of group lowers the match.
+    assert swap_match(SOLVENTS["hexane"], SOLVENTS["heptane"])[0] == 100
+    assert swap_match(SOLVENTS["chloroform"], SOLVENTS["etoac"])[0] < swap_match(SOLVENTS["methanol"], SOLVENTS["ethanol"])[0]
+    # 11. Every three-solvent blend keeps the polarity of the original mixture.
+    for mix, plate in (([("toluene", 5), ("etoac", 4), ("formic", 1)], "np"), ([("methanol", 7), ("water", 3)], "rp")):
+        blends = suggest_ternary(mix, plate)
+        assert blends, (mix, plate)
+        for b in blends:
+            assert abs(assess(b["mixture"], plate).polarity - assess(mix, plate).polarity) < 0.02, b
+            assert abs(sum(p for _, p in b["mixture"]) - 100) < 0.31, b
+    # 12. Saved methods come back unchanged.
+    methods = [make_method("A", [("hexane", 7), ("etoac", 3)]), make_method("B", [("methanol", 7), ("water", 3)], "rp", 20, 50)]
+    assert methods_from_json(methods_to_json(methods)) == methods
     print("All self-tests passed.")
 
 
@@ -737,7 +1447,7 @@ class App:
     def __init__(self, root):
         self.root = root
         root.title("Green mobile phase selector for HPTLC")
-        root.geometry("1220x860")
+        root.geometry("1240x900")
         root.minsize(980, 700)
         root.configure(bg=self.BG)
 
@@ -751,13 +1461,17 @@ class App:
         self.baseline = None    # (mixture, plate) to compare against
         self.option_data = {}   # tree row id -> suggestion
         self.starter_data = {}
+        self.methods = []       # saved mobile phases for the comparison tab
+        self.method_name = tk.StringVar(value="")
+        self.waste = tk.StringVar(value=WASTE_LABELS["none"])   # Eco-Scale settings
+        self.other_pp = tk.StringVar(value="0")
         self._busy = False
         self.last = Assessment()
 
         self._fonts()
         self._style()
         self._layout()
-        for var in (self.plate, self.volume, self.runs, self.an_polarity, self.an_nature):
+        for var in (self.plate, self.volume, self.runs, self.an_polarity, self.an_nature, self.waste, self.other_pp):
             var.trace_add("write", lambda *_: self.refresh())
         self.set_mixture(PRESETS[0][2], PRESETS[0][1], remember=False)
 
@@ -804,7 +1518,8 @@ class App:
         head.grid(row=0, column=0, columnspan=2, sticky="ew")
         ttk.Label(head, text="Green mobile phase selector for HPTLC", font=self.f_h1).pack(anchor="w")
         ttk.Label(head, style="Muted.TLabel",
-                  text="Rates a mobile phase with the CHEM21 solvent guide and proposes greener solvents at the same polarity.").pack(anchor="w")
+                  text="Rates a mobile phase with the CHEM21 solvent guide and the Analytical Eco-Scale, and proposes "
+                       "greener solvents at the same polarity.").pack(anchor="w")
 
         self._builder(root)
         self._verdict(root)
@@ -816,6 +1531,7 @@ class App:
         self._tab_map(nb)
         self._tab_reference(nb)
         self._tab_report(nb)
+        self._tab_compare(nb)
 
     def _builder(self, root):
         card = ttk.Frame(root, style="Card.TFrame", padding=14)
@@ -903,7 +1619,7 @@ class App:
         nb.add(tab, text="Greener options")
         self.blend_note = ttk.Label(tab, text="", style="Muted.TLabel")
         self.blend_note.pack(anchor="w")
-        frame, self.opt_tree = self._tree(tab, ["Type", "Proposal", "Score", "Result"], [130, 430, 110, 200])
+        frame, self.opt_tree = self._tree(tab, ["Type", "Proposal", "Score", "Match", "Result"], [150, 430, 100, 110, 200])
         frame.pack(fill="both", expand=True, pady=6)
         self.opt_tree.bind("<<TreeviewSelect>>", self.show_option_reason)
         self.opt_why = ttk.Label(tab, text="", style="Muted.TLabel", wraplength=1100, justify="left")
@@ -943,8 +1659,10 @@ class App:
         nb.add(tab, text="Solvent reference")
         ttk.Label(tab, style="Muted.TLabel", wraplength=1100, justify="left",
                   text="S, H, E are the CHEM21 safety, health and environment scores (1 best, 10 worst). 'Default "
-                       "ranking' is what the scoring rule alone gives, shown where the guide's authors changed it.").pack(anchor="w")
-        frame, self.ref_tree = self._tree(tab, TABLE_HEADINGS, [190, 130, 120, 36, 36, 36, 46, 56, 50, 500], height=8)
+                       "ranking' is what the scoring rule alone gives, shown where the guide's authors changed it. "
+                       "Group is the Snyder selectivity group, e0 the strength on silica, and Eco PP the Analytical "
+                       "Eco-Scale hazard points (GHS pictograms, doubled for the signal word Danger).").pack(anchor="w")
+        frame, self.ref_tree = self._tree(tab, TABLE_HEADINGS, [180, 125, 115, 34, 34, 34, 44, 52, 44, 58, 48, 360], height=8)
         frame.pack(fill="both", expand=True, pady=6)
         for s, row in zip(SOLVENT_LIST, solvent_table_rows()):
             self.ref_tree.insert("", "end", iid=s.key, values=row, tags=(s.rank,))
@@ -963,10 +1681,44 @@ class App:
         ttk.Label(row, text="Runs per year").pack(side="left", padx=(16, 4))
         ttk.Entry(row, textvariable=self.runs, width=7).pack(side="left")
         ttk.Button(row, text="Copy report", command=self.copy_report).pack(side="left", padx=(16, 0))
-        ttk.Button(row, text="Save report as text file", command=self.save_report).pack(side="left", padx=8)
+        ttk.Button(row, text="Save report (PDF, HTML or text)", style="Accent.TButton",
+                   command=self.save_report).pack(side="left", padx=8)
+        eco = ttk.Frame(tab)
+        eco.pack(anchor="w", pady=(8, 0))
+        ttk.Label(eco, text="Eco-Scale settings:  waste").pack(side="left")
+        ttk.Combobox(eco, state="readonly", textvariable=self.waste, width=14,
+                     values=list(WASTE_LABELS.values())).pack(side="left", padx=(6, 16))
+        ttk.Label(eco, text="Penalty points of everything else (sample preparation, derivatisation)").pack(side="left")
+        ttk.Entry(eco, textvariable=self.other_pp, width=5).pack(side="left", padx=6)
         self.report = tk.Text(tab, wrap="none", font=self.f_mono, bg=self.SURFACE, fg=self.INK, relief="flat",
                               padx=10, pady=8, highlightthickness=1, highlightbackground=self.LINE, height=10)
         self.report.pack(fill="both", expand=True, pady=(8, 0))
+
+    def _tab_compare(self, nb):
+        tab = ttk.Frame(nb, padding=12)
+        nb.add(tab, text="Compare methods")
+        ttk.Label(tab, style="Muted.TLabel", wraplength=1100, justify="left",
+                  text="Collect mobile phases here to see them side by side. Save the list to a file to carry on "
+                       "later, or to share it; the file also opens in text mode with --load.").pack(anchor="w")
+        row = ttk.Frame(tab)
+        row.pack(anchor="w", pady=(8, 0))
+        ttk.Label(row, text="Name (optional)").pack(side="left")
+        ttk.Entry(row, textvariable=self.method_name, width=22).pack(side="left", padx=6)
+        ttk.Button(row, text="Add current mixture", style="Accent.TButton", command=self.add_method).pack(side="left")
+        ttk.Button(row, text="Load selected into builder", command=self.load_method).pack(side="left", padx=8)
+        ttk.Button(row, text="Remove selected", command=self.remove_method).pack(side="left")
+        frame, self.cmp_tree = self._tree(
+            tab, ["Name", "Mobile phase", "Plate", "Verdict", "Green score", "Eco-Scale", "P'", "Hazardous"],
+            [140, 350, 66, 140, 90, 80, 46, 86], height=6)
+        frame.pack(fill="both", expand=True, pady=8)
+        row = ttk.Frame(tab)
+        row.pack(anchor="w")
+        ttk.Button(row, text="Open a methods file", command=self.open_methods).pack(side="left")
+        ttk.Button(row, text="Save methods to a file", command=self.save_methods_file).pack(side="left", padx=8)
+        ttk.Button(row, text="Save comparison report (PDF, HTML or text)",
+                   command=self.save_comparison).pack(side="left")
+        self.cmp_note = ttk.Label(tab, text="", style="Muted.TLabel", wraplength=1100, justify="left")
+        self.cmp_note.pack(anchor="w", pady=(8, 0))
 
     # ---- mixture rows ---------------------------------------------------------
     def get_mixture(self):
@@ -1072,6 +1824,11 @@ class App:
             if a.polarity is not None:
                 excl = f"  without {lower_first(', '.join(a.polarity_excluded))}" if a.polarity_excluded else ""
                 lines.append(f"Polarity P' {a.polarity:.1f}{excl}")
+            profile = selectivity_profile(mix)
+            if profile:
+                lines.append(f"Selectivity {profile_text(profile)}")
+            e = eco_scale(mix, volume, **self.eco_options())
+            lines.append(f"Eco-Scale {e.score} / 100  {e.label.lower()} (mobile phase and waste)")
             self.stats.configure(text="\n".join(lines))
         self.draw_bar()
 
@@ -1087,6 +1844,17 @@ class App:
         self.fill_starters(plate)
         self.draw_map()
         self.fill_report(mix, plate, volume)
+        self.fill_compare()
+
+    def eco_options(self):
+        """The Eco-Scale settings chosen on the report tab."""
+        treatment = next(k for k, v in WASTE_LABELS.items() if v == self.waste.get())
+        return {"waste_treatment": treatment, "other_pp": int(self._number(self.other_pp.get()))}
+
+    def current_method(self, name=""):
+        volume = self._number(self.volume.get(), 10.0) or 10.0
+        return make_method(name, [(k, p) for k, p in self.get_mixture() if p > 0], self.plate.get(),
+                           volume, int(self._number(self.runs.get())))
 
     def draw_bar(self):
         """Stacked bar: share of the volume in each CHEM21 ranking."""
@@ -1102,18 +1870,14 @@ class App:
         self.opt_tree.delete(*self.opt_tree.get_children())
         self.option_data.clear()
         self.opt_why.configure(text="Select a row to see the reasoning.")
-        for s in suggest_swaps(mix, plate):
-            iid = self.opt_tree.insert("", "end", tags=(s["new"].rank,), values=(
-                "Swap one solvent", f"{s['old'].name}  ->  {s['new'].name}", f"{s['before']} -> {s['after']}",
-                f"{RANKS[s['old'].rank]['label']} to {RANKS[s['new'].rank]['label'].lower()}"))
-            self.option_data[iid] = (s["mixture"], s["why"])
-        target, blends, kept = suggest_blends(mix, plate)
-        for b in blends:
-            iid = self.opt_tree.insert("", "end", tags=(b["rank"],), values=(
-                "Same-polarity blend", ratio_text(b["mixture"]), f"{b['before']} -> {b['score']}", b["verdict"]))
-            self.option_data[iid] = (b["mixture"], f"Two-solvent green blend calculated to match P' {target:.1f}. "
-                                     "Polarity matches strength only roughly, so confirm on a plate.")
-        note = "" if target is None else f"Same-polarity blends target P' {target:.1f}" + (f"; {lower_first(' and '.join(kept))} kept." if kept else ".")
+        options, target, kept = all_options(mix, plate)
+        for o in options:
+            iid = self.opt_tree.insert("", "end", tags=(o["rank"],), values=(
+                o["type"], o["proposal"], f"{o['before']} -> {o['after']}", o["match"], o["result"]))
+            self.option_data[iid] = (o["mixture"], o["why"])
+        note = "" if target is None else f"Blends target P' {target:.1f}" + (f"; {lower_first(' and '.join(kept))} kept." if kept else ".")
+        if note:
+            note += "  Match: for a swap, how closely the new solvent behaves like the old one; for a blend, how much of its selectivity groups it shares with your mixture."
         if not self.option_data:
             note = "No greener swap or blend found for this mixture. Keep any problematic share as low as the separation allows."
         self.blend_note.configure(text=note)
@@ -1199,7 +1963,7 @@ class App:
         self.refresh()
 
     def fill_report(self, mix, plate, volume):
-        text = format_report(mix, plate, volume, int(self._number(self.runs.get())), self.baseline)
+        text = format_report(mix, plate, volume, int(self._number(self.runs.get())), self.baseline, self.eco_options())
         self.report.configure(state="normal")
         self.report.delete("1.0", "end")
         self.report.insert("1.0", text)
@@ -1209,12 +1973,91 @@ class App:
         self.root.clipboard_clear()
         self.root.clipboard_append(self.report.get("1.0", "end").strip())
 
+    REPORT_TYPES = [("PDF file", "*.pdf"), ("HTML page", "*.html"), ("Text file", "*.txt")]
+
     def save_report(self):
-        path = filedialog.asksaveasfilename(defaultextension=".txt", initialfile="green_mobile_phase_report.txt",
-                                            filetypes=[("Text file", "*.txt")])
-        if path:
+        """Save the report of the current mixture; the file ending picks the format."""
+        path = filedialog.asksaveasfilename(defaultextension=".pdf", initialfile="green_mobile_phase_report",
+                                            filetypes=self.REPORT_TYPES)
+        if not path:
+            return
+        mix, plate = self.get_mixture(), self.plate.get()
+        if path.lower().endswith((".html", ".htm")):
+            save_report(path, [self.current_method()], self.eco_options())
+            return
+        text = self.report.get("1.0", "end").strip() + "\n\n" + options_text(mix, plate)
+        if path.lower().endswith(".pdf"):
+            text_to_pdf(text, path)
+        else:
             with open(path, "w", encoding="utf-8") as f:
-                f.write(self.report.get("1.0", "end").strip() + "\n")
+                f.write(text + "\n")
+
+    # ---- compare methods ------------------------------------------------------
+    def fill_compare(self, keep_selection=True):
+        selected = self.cmp_tree.selection() if keep_selection else ()
+        self.cmp_tree.delete(*self.cmp_tree.get_children())
+        rows = comparison_rows(self.methods, self.eco_options())
+        for i, r in enumerate(rows):
+            self.cmp_tree.insert("", "end", iid=str(i), tags=(r["rank"],), values=(
+                r["name"] if r["name"] != r["mixture"] else f"Method {i + 1}", r["mixture"],
+                "Silica" if r["plate"] == "np" else "RP-18", r["verdict"], r["score"], r["eco"],
+                "-" if r["polarity"] is None else f"{r['polarity']:.1f}", f"{round(r['hazardous'] * 100)}%"))
+        if selected and self.cmp_tree.exists(selected[0]):
+            self.cmp_tree.selection_set(selected[0])   # rebuilding the rows must not drop the selection
+        if len(rows) > 1:
+            best = max(range(len(rows)), key=lambda i: (rows[i]["score"], rows[i]["eco"]))
+            self.cmp_note.configure(text=f"Highest green score: row {best + 1}. Green score and Eco-Scale can disagree, "
+                                         "because the Eco-Scale counts hazard pictograms and does not tell a suspected "
+                                         "carcinogen from a flammable liquid. Read the verdict before choosing.")
+        else:
+            self.cmp_note.configure(text="" if rows else "Nothing here yet. Build a mobile phase above and click Add current mixture.")
+
+    def add_method(self):
+        method = self.current_method(self.method_name.get().strip())
+        if method["mixture"]:
+            self.methods.append(method)
+            self.method_name.set("")
+            self.fill_compare()
+
+    def remove_method(self):
+        sel = self.cmp_tree.selection()
+        if sel:
+            del self.methods[int(sel[0])]
+            self.fill_compare(keep_selection=False)
+
+    def load_method(self):
+        sel = self.cmp_tree.selection()
+        if sel:
+            m = self.methods[int(sel[0])]
+            self.volume.set(fmt(m["volume"]))
+            self.set_mixture(m["mixture"], m["plate"])
+
+    def open_methods(self):
+        path = filedialog.askopenfilename(filetypes=[("Methods file", "*.json"), ("All files", "*.*")])
+        if not path:
+            return
+        try:
+            self.methods += load_methods(path)
+        except (ValueError, OSError) as err:
+            self.cmp_note.configure(text=f"Could not open the file: {err}")
+            return
+        self.fill_compare()
+
+    def save_methods_file(self):
+        if not self.methods:
+            return
+        path = filedialog.asksaveasfilename(defaultextension=".json", initialfile="hptlc_methods.json",
+                                            filetypes=[("Methods file", "*.json")])
+        if path:
+            save_methods(path, self.methods)
+
+    def save_comparison(self):
+        if not self.methods:
+            return
+        path = filedialog.asksaveasfilename(defaultextension=".pdf", initialfile="mobile_phase_comparison",
+                                            filetypes=self.REPORT_TYPES)
+        if path:
+            save_report(path, self.methods, self.eco_options())
 
 
 # =============================================================================
@@ -1223,25 +2066,52 @@ class App:
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Green mobile phase selector for HPTLC.")
-    parser.add_argument("--mix", help='mobile phase as text, e.g. "toluene:5, ethyl acetate:4, formic acid:1"')
+    parser.add_argument("--mix", action="append", metavar="TEXT",
+                        help='mobile phase as text, e.g. "toluene:5, ethyl acetate:4, formic acid:1". '
+                             "Give --mix several times to compare mobile phases")
     parser.add_argument("--plate", choices=["np", "rp"], default="np", help="np = silica gel (default), rp = RP-18")
     parser.add_argument("--volume", type=float, default=10.0, help="mL to prepare (default 10)")
     parser.add_argument("--runs", type=int, default=0, help="runs per year, for the annual solvent use")
+    parser.add_argument("--load", metavar="FILE", help="read mobile phases from a methods file saved by this tool")
+    parser.add_argument("--save", metavar="FILE", help="save the mobile phases as a methods file (JSON)")
+    parser.add_argument("--html", metavar="FILE", help="also write the report as an HTML page")
+    parser.add_argument("--pdf", metavar="FILE", help="also write the report as a PDF file")
+    parser.add_argument("--waste", choices=list(WASTE_TREATMENTS), default="none",
+                        help="Eco-Scale: what happens to the waste (default: none = no treatment)")
+    parser.add_argument("--energy-pp", type=int, choices=[0, 1, 2], default=0,
+                        help="Eco-Scale energy points: 0 = up to 0.1 kWh per sample (default), 1 = up to 1.5, 2 = more")
+    parser.add_argument("--occupational-pp", type=int, choices=[0, 3], default=0,
+                        help="Eco-Scale occupational hazard: 0 = closed process (default), 3 = vapours reach the air")
+    parser.add_argument("--other-pp", type=int, default=0,
+                        help="Eco-Scale penalty points of everything else (sample preparation, derivatisation)")
     parser.add_argument("--list", action="store_true", help="print the solvent reference table")
     parser.add_argument("--selftest", action="store_true", help="check the calculations")
+    parser.add_argument("--version", action="version", version=f"green_hptlc_selector {__version__}")
     args = parser.parse_args(argv)
+    eco_options = {"waste_treatment": args.waste, "energy_pp": args.energy_pp,
+                   "occupational_pp": args.occupational_pp, "other_pp": args.other_pp}
 
     if args.selftest:
         self_test()
     elif args.list:
-        print(f"{'Solvent':<26}{'Final ranking':<18}{'Default':<14}{'S':>3}{'H':>3}{'E':>3}{'P':>6}{'Group':>7}{'bp':>5}")
+        print(f"{'Solvent':<26}{'Final ranking':<18}{'Default':<14}{'S':>3}{'H':>3}{'E':>3}{'P':>6}{'Group':>7}{'e0':>6}{'EcoPP':>7}{'bp':>5}")
         for row in solvent_table_rows():
-            print(f"{row[0]:<26}{row[1]:<18}{row[2]:<14}{row[3]!s:>3}{row[4]!s:>3}{row[5]!s:>3}{row[6]:>6}{row[7]:>7}{row[8]!s:>5}")
-    elif args.mix:
+            print(f"{row[0]:<26}{row[1]:<18}{row[2]:<14}{row[3]!s:>3}{row[4]!s:>3}{row[5]!s:>3}{row[6]:>6}{row[7]:>7}"
+                  f"{row[8]:>6}{row[9]!s:>7}{row[10]!s:>5}")
+    elif args.mix or args.load:
         try:
-            print_cli(parse_mixture(args.mix), args.plate, args.volume, args.runs)
-        except ValueError as err:
+            methods = load_methods(args.load) if args.load else []
+            methods += [make_method("", parse_mixture(text), args.plate, args.volume, args.runs) for text in args.mix or []]
+        except (ValueError, OSError) as err:
             sys.exit(str(err))
+        print(full_text_report(methods, eco_options))
+        for path in (args.html, args.pdf):
+            if path:
+                save_report(path, methods, eco_options)
+                print(f"\nWrote {path}")
+        if args.save:
+            save_methods(args.save, methods)
+            print(f"\nSaved {len(methods)} mobile phase(s) to {args.save}")
     elif HAVE_TK:
         root = tk.Tk()
         App(root)

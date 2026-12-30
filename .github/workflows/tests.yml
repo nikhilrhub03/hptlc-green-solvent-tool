@@ -1,0 +1,31 @@
+name: tests
+
+# Runs the checks on every push to main and on every pull request.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Python ${{ matrix.python-version }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.10", "3.13", "3.15"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Unit tests
+        run: python -m unittest discover -s tests -v
+      - name: Built-in self-test
+        run: python green_hptlc_selector.py --selftest
+      - name: Write a report in every format
+        run: python green_hptlc_selector.py --mix "toluene:5, ethyl acetate:4, formic acid:1" --html report.html --pdf report.pdf --save methods.json

@@ -1,14 +1,34 @@
 # Green mobile phase selector for HPTLC
 
+[![tests](https://github.com/nikhilrhub03/hptlc-green-solvent-tool/actions/workflows/tests.yml/badge.svg)](https://github.com/nikhilrhub03/hptlc-green-solvent-tool/actions/workflows/tests.yml)
+
 A Python tool that helps choose greener solvents for the mobile phase in
 high-performance thin-layer chromatography (HPTLC).
 
 You enter the solvents and ratios of a mobile phase. The tool rates it with the
-CHEM21 solvent guide, estimates its polarity, flags hazardous solvents, and
-suggests greener solvents and blends at the same polarity.
+CHEM21 solvent guide and the Analytical Eco-Scale, estimates its polarity and
+selectivity, flags hazardous solvents, and suggests greener solvents and blends
+at the same polarity.
 
-There is one code file: `green_hptlc_selector.py`. It needs Python only.
-Nothing else has to be installed.
+**Try it in the browser:** https://nikhilrhub03.github.io/hptlc-green-solvent-tool/
+(core features, nothing to install). The Python tool below has everything.
+
+There is one code file: `green_hptlc_selector.py`. It needs Python 3.9 or newer
+and nothing else.
+
+## What it does
+
+| Feature | Where to find it |
+| --- | --- |
+| CHEM21 ranking, green score and hazard flags for a mobile phase | main panel |
+| Analytical Eco-Scale of the mobile phase and its waste | main panel, report |
+| Polarity (Snyder P'), selectivity groups and strength on silica | main panel, report |
+| Greener one-for-one swaps, each with a match figure | Greener options |
+| Two-solvent and three-solvent green blends at the same polarity | Greener options |
+| A starting mobile phase when you have no method yet | Start from the analyte |
+| Side-by-side comparison of several mobile phases | Compare methods |
+| Save mobile phases to a file and open them again | Compare methods |
+| Report as PDF, HTML or text | Report and comparison |
 
 ## Run it in Visual Studio Code
 
@@ -20,8 +40,8 @@ Nothing else has to be installed.
 3. **Add the Python extension.** Open VS Code, click the Extensions icon in the
    left bar (four squares), search for `Python` (publisher: Microsoft) and
    click Install.
-4. **Open the folder.** Unzip the files into a folder. In VS Code choose
-   File > Open Folder and pick that folder.
+4. **Get the files.** On the GitHub page click **Code > Download ZIP** and
+   unzip it. In VS Code choose File > Open Folder and pick that folder.
 5. **Open the code.** Click `green_hptlc_selector.py` in the file list on the
    left.
 6. **Run it.** Click the triangle (Run Python File) at the top right. The tool
@@ -56,8 +76,27 @@ The same calculations work without the window:
     python green_hptlc_selector.py --list
     python green_hptlc_selector.py --selftest
 
+Compare several mobile phases by giving `--mix` more than once:
+
+    python green_hptlc_selector.py --mix "hexane:7, ethyl acetate:3" --mix "heptane:7, ethyl acetate:3"
+
+Write the report to a file, and save the mobile phases for later:
+
+    python green_hptlc_selector.py --mix "methanol:7, water:3" --plate rp --pdf report.pdf --html report.html
+    python green_hptlc_selector.py --mix "hexane:7, ethyl acetate:3" --save methods.json
+    python green_hptlc_selector.py --load methods.json
+
+Eco-Scale settings (all optional):
+
+| Option | Meaning | Default |
+| --- | --- | --- |
+| `--waste recycling`, `degradation`, `passivation` or `none` | what happens to the waste | `none` |
+| `--energy-pp 0`, `1` or `2` | up to 0.1 kWh per sample, up to 1.5, more | `0` |
+| `--occupational-pp 0` or `3` | closed process, or vapours reach the air | `0` |
+| `--other-pp N` | penalty points of sample preparation, derivatisation and so on | `0` |
+
 `--list` prints every solvent name the tool knows. `--selftest` checks that the
-calculations give the expected answers.
+calculations give the expected answers. `--help` lists every option.
 
 ## If something goes wrong
 
@@ -70,13 +109,18 @@ calculations give the expected answers.
 ## Using the window
 
 1. Pick each solvent and type its parts by volume, or load an example.
-2. Read the verdict, green score and flags on the right.
-3. Open **Greener options**, select a row and click **Apply selected option**.
+2. Read the verdict, green score, Eco-Scale and flags on the right.
+3. Open **Greener options**, select a row to read the reasoning, and click
+   **Apply selected option**.
 4. **Start from the analyte** suggests a first mobile phase when you have none.
 5. **Polarity map** shows where every solvent sits by polarity and ranking.
 6. **Report and comparison**: click **Set current mixture as baseline** on the
    original method, apply a greener option, and the report shows both side by
-   side. Copy it or save it as a text file.
+   side. Set the Eco-Scale waste treatment and extra penalty points here, then
+   save the report as PDF, HTML or text.
+7. **Compare methods**: click **Add current mixture** for each mobile phase you
+   want to keep. The table shows them side by side. Save the list to a file,
+   open it again later, or save a comparison report.
 
 ## How the code is organised
 
@@ -84,12 +128,22 @@ The file is in six parts, each marked with a banner comment.
 
 | Part | What it holds | Key names |
 | --- | --- | --- |
-| 1. Solvent database | 31 solvents with CHEM21 scores, polarity, boiling point | `Solvent`, `SOLVENT_LIST`, `SWAPS` |
+| 1. Solvent database | 31 solvents with CHEM21 scores, polarity, selectivity group, boiling point, silica strength, GHS labelling | `Solvent`, `SOLVENT_LIST`, `SWAPS`, `ELUENT_STRENGTH`, `GHS` |
 | 2. CHEM21 ranking rule | Turns the three scores into a ranking | `chem21_default_rank` |
-| 3. Assessment engine | Rates one mobile phase | `assess` |
-| 4. Suggestion engine | Swaps, same-polarity blends, starting points | `suggest_swaps`, `suggest_blends`, `suggest_starters` |
-| 5. Report and command line | Text report, text mode, self-test | `format_report`, `self_test` |
+| 3. Assessment engine | Rates one mobile phase | `assess`, `eco_scale`, `selectivity_profile` |
+| 4. Suggestion engine | Swaps, blends, starting points | `suggest_swaps`, `swap_match`, `suggest_blends`, `suggest_ternary`, `suggest_starters` |
+| 5. Report and command line | Text, HTML and PDF reports, comparison, saved methods, self-test | `format_report`, `comparison_text`, `report_html`, `text_to_pdf`, `save_methods` |
 | 6. Desktop window | The interface; it only displays results | `App` |
+
+Other files:
+
+| File | Purpose |
+| --- | --- |
+| `tests/test_selector.py` | 48 automatic tests of the calculations, reports, command line and window |
+| `.github/workflows/tests.yml` | Runs the tests on GitHub after every push |
+| `pyproject.toml` | Lets `pip` install the tool as the command `green-hptlc` |
+| `index.html` | The browser version (core features) |
+| `GITHUB-STEPS.md` | How this project was put on GitHub, step by step |
 
 ## The calculations
 
@@ -120,6 +174,40 @@ Worked example, toluene : ethyl acetate : formic acid 5 : 4 : 1:
 
 Same example: (5 x 2.4 + 4 x 4.4) / 9 = 3.3.
 
+**Analytical Eco-Scale (0 to 100).** A published metric (Gałuszka et al.,
+2012). It starts at 100 and subtracts penalty points (PP):
+
+- each solvent: amount points x hazard points
+  - amount points: under 10 mL = 1, 10 to 100 mL = 2, above 100 mL = 3
+  - hazard points: number of GHS hazard pictograms, x 1 for the signal word
+    "Warning" and x 2 for "Danger"
+- waste: none = 0, under 1 mL = 1, 1 to 10 mL = 3, above 10 mL = 5; plus
+  recycling = 0, degradation = 1, passivation = 2, no treatment = 3
+- energy, occupational hazard and other reagents, as you enter them
+
+Above 75 is an excellent green analysis, above 50 acceptable, otherwise
+inadequate.
+
+Same example, 10 mL: toluene 1 x 6 + ethyl acetate 1 x 4 + formic acid 1 x 6 =
+16, waste 3 + 3 = 6, total 22, Eco-Scale = 100 - 22 = 78.
+
+**Selectivity profile.** The share of the base-solvent volume in each Snyder
+selectivity group. Alkanes count as an inert diluent. Heptane : ethyl acetate
+7 : 3 is 70% inert diluent and 30% group VI.
+
+**Selectivity overlap** of two mixtures = sum over the groups of the smaller of
+the two shares. 100% means the same groups in the same proportions.
+
+**Match figure of a swap (0 to 100).** How closely the new solvent behaves like
+the one it replaces:
+
+- polarity: full marks at the same P', none at a difference of 2
+- selectivity: full marks in the same Snyder group, none in a different one
+- strength: full marks at the same silica e0, none at a difference of 0.3
+
+weighted 50 : 30 : 20 on silica and 60 : 40 on RP-18. Hexane to heptane scores
+100. Chloroform to ethyl acetate scores 48, because the group changes.
+
 **Same-polarity blend.** For a weak solvent A and a strong solvent B, the
 fraction x of B that reaches a target polarity is
 
@@ -128,15 +216,47 @@ fraction x of B that reaches a target polarity is
 Example: methanol : water 7 : 3 has P' = 6.63. For ethanol (4.3) and water
 (10.2), x = (6.63 - 4.3) / (10.2 - 4.3) = 0.395, so ethanol : water 60.5 : 39.5.
 
+**Three-solvent blend.** Two solvents A and B are held at a fixed ratio (1 : 1,
+2 : 1 or 1 : 2) and their joint polarity P'(AB) is the volume-weighted mean.
+The share t of the third solvent C is then
+
+    t = (target - P'(AB)) / (P'(C) - P'(AB))
+
+With three solvents the polarity can stay fixed while the A : B ratio changes
+the selectivity.
+
+## Check the tool yourself
+
+    python -m unittest discover -s tests -v
+    python green_hptlc_selector.py --selftest
+
+GitHub runs the same checks after every push; the badge at the top of this
+page shows the result.
+
+To install it as a command (optional):
+
+    pip install .
+    green-hptlc --mix "toluene:5, ethyl acetate:4, formic acid:1"
+
 ## Limits to state when presenting it
 
-- The solvent data were typed in from the published CHEM21 guide and have not
-  been checked line by line against the paper. Check any value before citing it.
+- The solvent data were typed in from the published sources and have not been
+  checked line by line against them. Check any value before citing it.
 - The green score is a screening index defined in this tool, not a published
-  metric. For a thesis or paper, report an established one (AGREE, GAPI or the
-  Analytical Eco-Scale) alongside it.
-- Matching polarity matches eluent strength only roughly and does not match
-  selectivity. Every suggestion has to be confirmed on a real plate.
+  metric. Report an established one alongside it.
+- The Eco-Scale figure covers the mobile phase and its waste only. For a
+  whole-method score, enter the penalty points of sample preparation and
+  derivatisation as "other" points.
+- The Eco-Scale counts hazard pictograms. It does not tell a suspected
+  carcinogen from a flammable liquid, so chloroform : methanol 9 : 1 scores 84
+  while the CHEM21 verdict is "highly hazardous". Read the two together.
+- GHS labelling follows the EU harmonised classification. A supplier's safety
+  data sheet can list more pictograms, which lowers the Eco-Scale.
+- Silica e0 values differ a little between published tables, and only 16 of
+  the 31 solvents have one here.
+- The match and overlap figures are heuristics of this tool. Matching polarity
+  matches eluent strength only roughly and does not match selectivity. Every
+  suggestion has to be confirmed on a real plate.
 
 ## Sources
 
@@ -144,3 +264,14 @@ Example: methanol : water 7 : 3 has P' = 6.63. For ethanol (4.3) and water
   solvents", Green Chem., 2016, 18, 288-296. doi:10.1039/C5GC01008J
 - L. R. Snyder, "Classification of the solvent properties of common liquids",
   J. Chromatogr. Sci., 1978, 16, 223-234.
+- A. Gałuszka, Z. M. Migaszewski, P. Konieczka, J. Namieśnik, "Analytical
+  Eco-Scale for assessing the greenness of analytical procedures", TrAC Trends
+  Anal. Chem., 2012, 37, 61-72. doi:10.1016/j.trac.2012.03.013
+- L. R. Snyder, J. J. Kirkland, J. W. Dolan, "Introduction to Modern Liquid
+  Chromatography", 3rd ed., Wiley, 2010 (solvent strength on silica).
+- GHS labelling: EU CLP harmonised classification as listed by PubChem,
+  https://pubchem.ncbi.nlm.nih.gov, retrieved 2026-12-30.
+
+## Licence
+
+MIT. See `LICENSE`.
