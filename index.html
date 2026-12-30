@@ -1,0 +1,831 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Green HPTLC mobile phase selector</title>
+<meta name="claude:search" content="A tool for choosing green solvents as the mobile phase in HPTLC (high-performance thin-layer chromatography). You enter the solvents and ratios you run now, and it rates the mixture with CHEM21 solvent rankings, estimates Snyder polarity, flags hazardous solvents and proposes greener swaps and polarity-matched blends. It shows a green plate-style polarity map and a solvent reference table. Also called a green solvent selection guide or TLC mobile phase greenness calculator.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600&display=swap">
+<style>
+:root{
+  /* Layout: a two-column bench (build the mixture left, verdict right), then the polarity plate
+     beside the greener options. Starter, reference table and method notes follow full width. */
+  --bg:#edf0ec; --surface:#fafbf9; --ink:#14221c; --muted:#55665d; --line:#cdd6cf;
+  --accent:#5a37d0; --on-accent:#ffffff;
+  --ok:#1b7a43; --warn:#946200; --bad:#bf4410; --worst:#a1123a; --unr:#637269;
+  --plate:#c9ecb6; --plate-ink:#10301c; --plate-mark:#4a26c4;
+  --font-display:"Bricolage Grotesque","Arial Narrow",system-ui,sans-serif;
+  --font-body:"Atkinson Hyperlegible Next","Atkinson Hyperlegible",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --font-data:"Atkinson Hyperlegible Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0d1412; --surface:#141d1a; --ink:#e4ece7; --muted:#93a59c; --line:#28342f;
+    --accent:#ab97ff; --on-accent:#150b3d;
+    --ok:#58c98a; --warn:#e3ac48; --bad:#f68c58; --worst:#f56b8c; --unr:#8fa097;
+    --plate:#46b673; --plate-ink:#05200f; --plate-mark:#2c1297;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0d1412; --surface:#141d1a; --ink:#e4ece7; --muted:#93a59c; --line:#28342f;
+  --accent:#ab97ff; --on-accent:#150b3d;
+  --ok:#58c98a; --warn:#e3ac48; --bad:#f68c58; --worst:#f56b8c; --unr:#8fa097;
+  --plate:#46b673; --plate-ink:#05200f; --plate-mark:#2c1297;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:15.5px;line-height:1.5}
+.wrap{max-width:1180px;margin:0 auto;padding:28px 20px 56px;display:flex;flex-direction:column;gap:28px}
+h1,h2,h3,p{margin:0}
+h1{font-family:var(--font-display);font-weight:800;font-size:clamp(30px,5vw,46px);line-height:1.02;letter-spacing:-.02em;text-wrap:balance}
+h2{font-family:var(--font-display);font-weight:600;font-size:21px;line-height:1.2;letter-spacing:-.01em;text-wrap:balance}
+h3{font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.mast{display:flex;flex-direction:column;gap:10px;padding-top:6px}
+.mast .lede{max-width:62ch;color:var(--muted);font-size:16.5px}
+.num{font-family:var(--font-data);font-variant-numeric:tabular-nums}
+.muted{color:var(--muted)}
+.small{font-size:13.5px}
+a{color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+
+/* class colours: every class sets --c, used for pills, stripes and bars */
+.c-rec{--c:var(--ok)} .c-prob{--c:var(--warn)} .c-haz{--c:var(--bad)} .c-hh{--c:var(--worst)} .c-unr{--c:var(--unr)}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:1px 9px 1px 7px;border-radius:99px;font-size:12.5px;font-weight:700;white-space:nowrap;
+  color:var(--c);background:color-mix(in srgb,var(--c) 13%,var(--surface));border:1px solid color-mix(in srgb,var(--c) 42%,var(--surface))}
+.pill::before{font-size:9px;line-height:1}
+.c-rec.pill::before{content:"\25CF"} .c-prob.pill::before{content:"\25B2"} .c-haz.pill::before{content:"\25C6"} .c-hh.pill::before{content:"\25A0"} .c-unr.pill::before{content:"\25CB"}
+
+.btn{font:inherit;font-weight:700;font-size:14px;cursor:pointer;border-radius:7px;padding:7px 13px;border:1px solid var(--accent);background:var(--accent);color:var(--on-accent);white-space:nowrap}
+.btn:hover{filter:brightness(1.08)}
+.btn.ghost{background:transparent;color:var(--accent)}
+.btn.ghost:hover{background:color-mix(in srgb,var(--accent) 10%,transparent);filter:none}
+.btn.quiet{border-color:var(--line);background:transparent;color:var(--ink);font-weight:600}
+.btn.quiet:hover{border-color:var(--muted);filter:none}
+.btn:disabled{opacity:.45;cursor:default}
+.btn.sm{padding:4px 10px;font-size:13px}
+
+.grid2{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:24px;align-items:start}
+@media (max-width:860px){.grid2{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:18px;display:flex;flex-direction:column;gap:16px;min-width:0}
+.panel-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+
+/* builder */
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font:inherit;font-size:13px;cursor:pointer;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:99px;padding:3px 11px}
+.chip:hover{border-color:var(--accent);color:var(--accent)}
+.chip[aria-pressed="true"]{background:var(--ink);color:var(--surface);border-color:var(--ink)}
+.rows{display:flex;flex-direction:column;gap:8px}
+.rowhead,.row{display:grid;grid-template-columns:minmax(0,1fr) 74px 50px 68px 30px;gap:8px;align-items:center}
+.rowhead{font-size:12px;color:var(--muted);font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+.rowhead span:nth-child(n+2){text-align:right}
+.row{padding-left:10px;border-left:4px solid var(--c)}
+.row select,.row input,.field input,.field select{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px;min-width:0;width:100%}
+.row input{font-family:var(--font-data);text-align:right}
+.row output{font-family:var(--font-data);font-variant-numeric:tabular-nums;font-size:13.5px;text-align:right;color:var(--muted)}
+.row .x{font:inherit;font-size:18px;line-height:1;cursor:pointer;border:0;background:transparent;color:var(--muted);border-radius:6px;height:30px}
+.row .x:hover{color:var(--worst);background:color-mix(in srgb,var(--worst) 10%,transparent)}
+@media (max-width:520px){
+  .rowhead{display:none}
+  .row{grid-template-columns:1fr 1fr 1fr 30px}
+  .row select{grid-column:1/-1}
+}
+.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.fields{display:flex;flex-wrap:wrap;gap:16px;border-top:1px solid var(--line);padding-top:14px}
+.field{display:flex;flex-direction:column;gap:5px;font-size:13.5px;min-width:0}
+.field>span,.field legend{font-weight:700;color:var(--muted);font-size:12px;letter-spacing:.04em;text-transform:uppercase;padding:0}
+.field input[type=number]{width:96px;font-family:var(--font-data)}
+fieldset.field{border:0;margin:0;padding:0}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden;background:var(--bg)}
+.seg label{padding:6px 11px;font-size:13.5px;cursor:pointer;position:relative}
+.seg input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.seg label:has(input:checked){background:var(--ink);color:var(--surface);font-weight:700}
+.seg label:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:-2px}
+
+/* assessment */
+.verdict{display:flex;flex-direction:column;gap:14px;min-width:0;padding-top:6px}
+.vhead{display:flex;flex-direction:column;gap:8px}
+.mixname{font-family:var(--font-display);font-weight:600;font-size:clamp(19px,2.6vw,25px);line-height:1.2;text-wrap:balance;overflow-wrap:anywhere}
+.scoreline{display:flex;align-items:flex-end;gap:18px;flex-wrap:wrap}
+.score{font-family:var(--font-display);font-weight:800;font-size:76px;line-height:.82;letter-spacing:-.04em;color:var(--c)}
+.score small{font-family:var(--font-body);font-size:15px;font-weight:600;letter-spacing:0;color:var(--muted)}
+.scoreside{display:flex;flex-direction:column;gap:5px;flex:1 1 220px;min-width:0}
+.bar{display:flex;height:16px;border-radius:4px;overflow:hidden;background:var(--line)}
+.bar i{display:block;height:100%;background:var(--c);transition:width .25s ease}
+.bar i+i{border-left:2px solid var(--bg)}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--muted)}
+.legend b{color:var(--c);font-weight:700}
+.meters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:12px 0}
+@media (max-width:520px){.meters{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.meter{display:flex;flex-direction:column;gap:4px;min-width:0}
+.meter .k{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.meter .v{font-family:var(--font-data);font-size:22px;font-weight:600;line-height:1.1}
+.meter .v small{font-size:12px;color:var(--muted);font-weight:400}
+.meter .t{height:5px;border-radius:3px;background:var(--line);overflow:hidden}
+.meter .t i{display:block;height:100%;background:var(--c);transition:width .25s ease}
+.meter .n{font-size:12px;color:var(--muted);line-height:1.3}
+.flags{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:7px}
+.flags li{display:grid;grid-template-columns:20px minmax(0,1fr);gap:8px;font-size:14.5px;padding:7px 10px;border-radius:6px;border-left:4px solid var(--c);background:color-mix(in srgb,var(--c) 8%,var(--surface))}
+.flags li::before{font-weight:700;color:var(--c)}
+.flags .c-hh::before,.flags .c-haz::before{content:"!!"} .flags .c-prob::before{content:"!"} .flags .c-unr::before{content:"i"} .flags .c-rec::before{content:"\2713"}
+
+/* plate */
+.platebox{display:flex;flex-direction:column;gap:10px;min-width:0}
+#plate{width:100%;line-height:0;box-shadow:0 1px 0 var(--line),0 10px 28px -14px color-mix(in srgb,var(--plate) 70%,transparent)}
+#plate svg{display:block;max-width:100%}
+.pl-bg{fill:var(--plate)}
+.pl-grid{stroke:var(--plate-ink);stroke-opacity:.13;stroke-width:1}
+.pl-sep{stroke:var(--plate-ink);stroke-opacity:.3;stroke-width:1;stroke-dasharray:2 4}
+.pl-tick{font-family:var(--font-data);font-size:10px;fill:var(--plate-ink);fill-opacity:.7}
+.pl-head{font-family:var(--font-body);font-size:10.5px;font-weight:700;fill:var(--plate-ink);letter-spacing:.02em}
+.pl-band{fill:var(--plate-ink);fill-opacity:.72}
+.pl-lab{font-family:var(--font-body);font-size:10.5px;fill:var(--plate-ink);fill-opacity:.82}
+.pl-lead{stroke:var(--plate-ink);stroke-opacity:.4;stroke-width:1}
+.pl-on .pl-band{fill:var(--plate-mark);fill-opacity:1}
+.pl-on .pl-lab{fill:var(--plate-mark);fill-opacity:1;font-weight:700;font-size:11.5px}
+.pl-mix{stroke:var(--plate-mark);stroke-width:1.5;stroke-dasharray:6 4}
+.pl-mixtri{fill:var(--plate-mark)}
+.key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--muted)}
+.key span{display:inline-flex;align-items:center;gap:6px}
+.key i{display:inline-block;width:18px;height:5px;border-radius:2px;background:var(--muted)}
+.key i.on{background:var(--accent)}
+.key i.dash{height:0;border-top:2px dashed var(--accent);background:none;border-radius:0}
+
+/* options */
+.opts{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.opts li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 14px;align-items:center;padding:11px 0;border-top:1px solid var(--line)}
+.opts li:first-child{border-top:0;padding-top:2px}
+.opts .t{font-weight:700;overflow-wrap:anywhere}
+.opts .t .arrow{color:var(--muted);font-weight:400;padding:0 3px}
+.opts p{font-size:14px;color:var(--muted);max-width:62ch}
+.opts .meta{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:13px;color:var(--muted);margin-top:3px}
+.delta{font-family:var(--font-data);font-size:13px}
+.delta b{color:var(--ok)}
+.empty{font-size:14.5px;color:var(--muted);padding:6px 0}
+.stack{display:flex;flex-direction:column;gap:10px;min-width:0}
+.stack24{display:flex;flex-direction:column;gap:24px;min-width:0}
+
+/* starter + advice */
+.advice{display:grid;grid-template-columns:minmax(0,1fr);gap:0;margin:0}
+.advice div{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,8fr);gap:14px;padding:8px 0;border-top:1px solid var(--line);font-size:14.5px}
+.advice dt{font-weight:700}
+.advice dd{margin:0;color:var(--muted)}
+@media (max-width:520px){.advice div{grid-template-columns:minmax(0,1fr);gap:2px}}
+
+/* table */
+.tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;min-width:820px;font-size:14px}
+th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+tr:last-child td{border-bottom:0}
+th{font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);white-space:nowrap;background:color-mix(in srgb,var(--bg) 60%,var(--surface))}
+td.n,th.n{text-align:right;font-family:var(--font-data);font-variant-numeric:tabular-nums;white-space:nowrap}
+td.she{font-weight:600;color:var(--c)}
+td.note{color:var(--muted);min-width:260px;max-width:420px}
+td.name{font-weight:700;white-space:nowrap}
+
+/* summary + notes */
+pre.sum{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--font-data);font-size:13px;line-height:1.55;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:12px}
+.notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px 28px}
+.notes p{font-size:14.5px;color:var(--muted);max-width:65ch}
+.notes strong{color:var(--ink)}
+.notes>div{display:flex;flex-direction:column;gap:5px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="mast">
+    <h1>Green mobile phase selector for HPTLC</h1>
+    <p class="lede">Enter the mobile phase you run today. The tool rates it against the CHEM21 solvent guide, then proposes greener solvents and blends that keep the same polarity, so the separation has a fair chance of surviving the swap.</p>
+  </header>
+
+  <section class="grid2" aria-label="Mobile phase workbench">
+    <div class="panel">
+      <div class="panel-head">
+        <h2>Your mobile phase</h2>
+        <button class="btn quiet sm" id="undo" type="button" disabled>Undo last change</button>
+      </div>
+      <div class="stack">
+        <h3>Load a common example</h3>
+        <div class="chips" id="presets"></div>
+      </div>
+      <div class="rows">
+        <div class="rowhead" aria-hidden="true"><span>Solvent</span><span>Parts</span><span>% v/v</span><span>Volume</span><span></span></div>
+        <div class="rows" id="rows"></div>
+      </div>
+      <div class="controls">
+        <button class="btn ghost sm" id="add" type="button">Add a solvent</button>
+        <span class="small muted" id="rowhint"></span>
+      </div>
+      <div class="fields">
+        <fieldset class="field">
+          <legend>Plate</legend>
+          <div class="seg">
+            <label><input type="radio" name="plate" id="plate-np" value="np">Silica gel 60 (normal phase)</label>
+            <label><input type="radio" name="plate" id="plate-rp" value="rp">RP-18 (reversed phase)</label>
+          </div>
+        </fieldset>
+        <label class="field"><span>Volume to prepare, mL</span>
+          <input type="number" id="vol" min="1" max="1000" step="1" inputmode="decimal">
+        </label>
+      </div>
+    </div>
+
+    <div class="verdict" id="verdict" aria-live="polite"></div>
+  </section>
+
+  <section class="grid2" aria-label="Greener options">
+    <div class="platebox">
+      <h2>Where each solvent sits</h2>
+      <p class="small muted">Laid out like a plate: one track per CHEM21 ranking, height by Snyder polarity index P′, from 0 (alkanes) at the bottom to 10.2 (water) at the top. Solvents at a similar height have similar strength, so look left along your dashed line for a greener neighbour.</p>
+      <div id="plate"></div>
+      <div class="key">
+        <span><i class="on"></i>In your mixture</span>
+        <span><i class="dash"></i>Polarity of your mixture</span>
+        <span><i></i>Other solvents</span>
+      </div>
+      <p class="small muted">Not plotted, because they have no Snyder value: formic acid, ammonia solution, dimethyl carbonate, 2-MeTHF, CPME, ethyl lactate.</p>
+    </div>
+
+    <div class="stack24">
+      <div class="panel">
+        <div class="panel-head"><h2>Swap one solvent</h2></div>
+        <ul class="opts" id="swaps"></ul>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>Rebuild at the same polarity</h2><span class="small muted" id="blendnote"></span></div>
+        <ul class="opts" id="blends"></ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="grid2" aria-label="Starting without a method">
+    <div class="panel">
+      <div class="panel-head"><h2>No method yet? Start from the analyte</h2></div>
+      <div class="fields" style="border-top:0;padding-top:0">
+        <label class="field"><span>Analyte polarity</span>
+          <select id="an-pol">
+            <option value="lip">Lipophilic, log P above 3</option>
+            <option value="mid">Intermediate, log P 1 to 3</option>
+            <option value="pol">Polar, log P below 1</option>
+          </select>
+        </label>
+        <label class="field"><span>Acid or base character</span>
+          <select id="an-nat">
+            <option value="neutral">Neutral</option>
+            <option value="acid">Acidic</option>
+            <option value="base">Basic</option>
+          </select>
+        </label>
+      </div>
+      <p class="small muted" id="starternote"></p>
+      <ul class="opts" id="starters"></ul>
+    </div>
+    <div class="stack">
+      <h2>Reading the first plate</h2>
+      <p class="small muted" id="advicenote"></p>
+      <dl class="advice" id="advice"></dl>
+    </div>
+  </section>
+
+  <section class="stack" aria-label="Solvent reference">
+    <div class="panel-head">
+      <h2>Solvent reference</h2>
+      <div class="chips" id="filters"></div>
+    </div>
+    <p class="small muted">S, H and E are the CHEM21 safety, health and environment scores: 1 is best, 10 is worst. Rankings are the guide's final ones, after discussion.</p>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Solvent</th><th>CHEM21 ranking</th><th class="n">S</th><th class="n">H</th><th class="n">E</th><th class="n">P′</th><th class="n">Group</th><th class="n">bp, °C</th><th>On the plate</th><th></th></tr></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="grid2" aria-label="Summary and method">
+    <div class="panel">
+      <div class="panel-head">
+        <h2>Summary for your notebook</h2>
+        <button class="btn sm" id="copy" type="button">Copy summary</button>
+      </div>
+      <pre class="sum" id="summary"></pre>
+    </div>
+    <div class="stack">
+      <h2>How the numbers are made</h2>
+      <div class="notes">
+        <div><p><strong>Rankings.</strong> Solvent rankings and S, H, E scores follow the CHEM21 selection guide (Prat et al., <a href="https://doi.org/10.1039/C5GC01008J">Green Chem. 2016, 18, 288</a>). They were typed in from the published guide, so check any value you plan to cite against the paper.</p></div>
+        <div><p><strong>Green score.</strong> Each solvent counts by its share of the volume: recommended 100, problematic 50, hazardous 15, highly hazardous 0. This is a screening index made for this tool, not a published metric. For a thesis or paper, report an established one such as AGREE, GAPI or the Analytical Eco-Scale alongside it.</p></div>
+        <div><p><strong>Polarity.</strong> P′ is the volume-weighted Snyder polarity index of the base solvents (Snyder, J. Chromatogr. Sci. 1978, 16, 223). Acid and base modifiers are left out. Matching P′ matches eluent strength roughly; it does not match selectivity.</p></div>
+        <div><p><strong>Limits.</strong> Every suggestion is a starting point for the bench. Run the plate, check Rf and resolution, and revalidate the method before replacing a mobile phase in routine work.</p></div>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<script>
+// ---------- data ----------
+const CLS = {
+  rec: {label:"Recommended", w:100, order:0},
+  prob:{label:"Problematic", w:50, order:1},
+  unr: {label:"Not ranked", w:50, order:2},
+  haz: {label:"Hazardous", w:15, order:3},
+  hh:  {label:"Highly hazardous", w:0, order:4}
+};
+// s,h,e: CHEM21 scores. p: Snyder polarity index. grp: Snyder selectivity group. bp in °C. mod: used as acid/base modifier.
+const LIST = [
+  {id:"water",name:"Water",ab:"Water",cls:"rec",s:1,h:1,e:1,p:10.2,grp:"VIII",bp:100,note:"The greenest solvent there is. On silica it is a very strong eluent, so keep its share small."},
+  {id:"ethanol",name:"Ethanol",ab:"EtOH",cls:"rec",s:4,h:3,e:3,p:4.3,grp:"II",bp:78,note:"Bio-based, and the usual replacement for methanol and acetonitrile."},
+  {id:"ipa",name:"Isopropanol",ab:"IPA",cls:"rec",s:4,h:3,e:3,p:3.9,grp:"II",bp:82,note:"A little weaker than ethanol and more viscous, so development is slower."},
+  {id:"butanol",name:"n-Butanol",ab:"n-BuOH",cls:"rec",s:3,h:4,e:3,p:3.9,grp:"II",bp:118,note:"Base of the classic butanol, acetic acid, water system for very polar analytes. Slow to dry."},
+  {id:"etoac",name:"Ethyl acetate",ab:"EtOAc",cls:"rec",s:5,h:3,e:3,p:4.4,grp:"VI",bp:77,note:"Workhorse mid-polar solvent and the first choice for replacing chlorinated solvents."},
+  {id:"buoac",name:"n-Butyl acetate",ab:"BuOAc",cls:"rec",s:4,h:2,e:3,p:4.0,grp:"VI",bp:126,note:"Less volatile than ethyl acetate, so the chamber composition stays steadier."},
+  {id:"acetone",name:"Acetone",ab:"Acetone",cls:"rec",s:5,h:3,e:5,p:5.1,grp:"VI",bp:56,note:"Recommended after discussion. Absorbs UV below about 330 nm, so dry the plate fully before scanning."},
+  {id:"mek",name:"Methyl ethyl ketone",ab:"MEK",cls:"rec",s:5,h:3,e:3,p:4.7,grp:"VI",bp:80,note:"Behaves like acetone with slightly lower polarity and volatility."},
+  {id:"methanol",name:"Methanol",ab:"MeOH",cls:"rec",s:4,h:7,e:5,p:5.1,grp:"II",bp:65,note:"Recommended after discussion, but its health score is 7: it is toxic. Prefer ethanol when it gives the same separation."},
+  {id:"anisole",name:"Anisole",ab:"Anisole",cls:"rec",s:4,h:1,e:5,p:3.8,grp:"VII",bp:154,note:"Aromatic like toluene with a far better health score. High boiling point, so dry plates for longer."},
+  {id:"dmc",name:"Dimethyl carbonate",ab:"DMC",cls:"rec",s:4,h:1,e:3,p:null,grp:"",bp:90,note:"Green ester-type solvent worth screening. No Snyder value, so it is left out of the polarity estimate."},
+  {id:"heptane",name:"n-Heptane",ab:"Heptane",cls:"prob",s:6,h:2,e:7,p:0.1,grp:"",bp:98,note:"The practical replacement for n-hexane. CHEM21 ranks no alkane as recommended, so keep its share as low as the separation allows."},
+  {id:"cyclohexane",name:"Cyclohexane",ab:"CyHex",cls:"prob",s:6,h:3,e:7,p:0.2,grp:"",bp:81,note:"Comparable to heptane in strength and in ranking."},
+  {id:"toluene",name:"Toluene",ab:"Toluene",cls:"prob",s:5,h:6,e:3,p:2.4,grp:"VII",bp:111,note:"Suspected of harming the unborn child. Very common in HPTLC of plant extracts."},
+  {id:"thf",name:"Tetrahydrofuran",ab:"THF",cls:"prob",s:6,h:7,e:5,p:4.0,grp:"III",bp:66,note:"Forms peroxides and is a suspected carcinogen."},
+  {id:"methf",name:"2-Methyltetrahydrofuran",ab:"2-MeTHF",cls:"prob",s:6,h:5,e:3,p:null,grp:"",bp:80,note:"Bio-based alternative to THF and diethyl ether. Still forms peroxides."},
+  {id:"cpme",name:"Cyclopentyl methyl ether",ab:"CPME",cls:"prob",s:7,h:2,e:5,p:null,grp:"",bp:106,note:"An ether that forms peroxides only slowly."},
+  {id:"acn",name:"Acetonitrile",ab:"ACN",cls:"prob",s:4,h:3,e:3,p:5.8,grp:"VI",bp:82,note:"Scores well, but ranked problematic after discussion because its waste is hard to treat."},
+  {id:"acoh",name:"Acetic acid",ab:"AcOH",cls:"prob",s:3,h:7,e:3,p:6.0,grp:"IV",bp:118,mod:true,note:"Acid modifier against tailing of acidic analytes. Corrosive; about 1% is usually enough."},
+  {id:"formic",name:"Formic acid",ab:"HCOOH",cls:"prob",s:3,h:7,e:3,p:null,grp:"",bp:101,mod:true,note:"Acid modifier. Corrosive; about 1% is usually enough."},
+  {id:"etlac",name:"Ethyl lactate",ab:"Et lactate",cls:"prob",s:3,h:4,e:5,p:null,grp:"",bp:154,note:"Bio-based. Its high boiling point makes plate drying slow."},
+  {id:"ammonia",name:"Ammonia solution 25%",ab:"NH3 aq",cls:"unr",s:null,h:null,e:null,p:null,grp:"",bp:null,mod:true,note:"Basic modifier against tailing of basic analytes. CHEM21 does not rank it; scored here as problematic because it is corrosive and toxic to aquatic life."},
+  {id:"hexane",name:"n-Hexane",ab:"Hexane",cls:"haz",s:8,h:7,e:7,p:0.1,grp:"",bp:69,note:"Neurotoxic. Heptane behaves almost identically on silica."},
+  {id:"dcm",name:"Dichloromethane",ab:"DCM",cls:"haz",s:1,h:7,e:7,p:3.1,grp:"V",bp:40,note:"Suspected carcinogen. Boils at 40 °C, so the chamber composition drifts."},
+  {id:"mtbe",name:"Methyl tert-butyl ether",ab:"MTBE",cls:"haz",s:8,h:3,e:5,p:2.5,grp:"I",bp:55,note:"Highly flammable and persistent in groundwater."},
+  {id:"dioxane",name:"1,4-Dioxane",ab:"Dioxane",cls:"haz",s:7,h:6,e:3,p:4.8,grp:"VI",bp:101,note:"Suspected carcinogen that forms peroxides. Hazardous after discussion."},
+  {id:"tea",name:"Triethylamine",ab:"TEA",cls:"haz",s:6,h:7,e:3,p:1.9,grp:"I",bp:89,mod:true,note:"Basic modifier. Corrosive and toxic; ranked hazardous after discussion."},
+  {id:"ether",name:"Diethyl ether",ab:"Et2O",cls:"hh",s:10,h:3,e:7,p:2.8,grp:"I",bp:35,note:"Extremely flammable and forms explosive peroxides."},
+  {id:"chloroform",name:"Chloroform",ab:"CHCl3",cls:"hh",s:2,h:7,e:5,p:4.1,grp:"VIII",bp:61,note:"Suspected carcinogen. Ranked highly hazardous after discussion."},
+  {id:"benzene",name:"Benzene",ab:"Benzene",cls:"hh",s:6,h:10,e:3,p:2.7,grp:"VII",bp:80,note:"Known human carcinogen. It should not be used."},
+  {id:"ccl4",name:"Carbon tetrachloride",ab:"CCl4",cls:"hh",s:2,h:7,e:10,p:1.6,grp:"",bp:77,note:"Ozone-depleting and toxic to the liver. Banned for routine use."}
+];
+const SOL = Object.fromEntries(LIST.map(o => [o.id, o]));
+
+const SWAP = {
+  hexane:[["heptane","Same strength on silica without the neurotoxicity. Usually a direct one-for-one swap."]],
+  ccl4:[["heptane","Non-polar and far safer. Slightly weaker, so add a little more of the polar solvent."]],
+  chloroform:[["etoac","Close in polarity (P′ 4.4 against 4.1) but from a different selectivity group, so re-check the band order."]],
+  dcm:[["etoac","Stronger than dichloromethane (P′ 4.4 against 3.1). Dilute it with heptane, or use a matched blend below."]],
+  benzene:[["anisole","Same aromatic selectivity group (VII), with a health score of 1 against 10."],["toluene","Closest behaviour. Still problematic, but no longer a known carcinogen."]],
+  toluene:[["anisole","Same aromatic selectivity group (VII), health score 1 against 6. More polar (P′ 3.8), so cut the polar partner a little. Dry plates longer."]],
+  ether:[["etoac","Recommended and non-peroxide-forming. Stronger than ether, so dilute with heptane."],["methf","Closest ether behaviour with a much better safety score."]],
+  mtbe:[["etoac","Recommended solvent of moderate polarity. Stronger, so dilute with heptane."],["methf","Bio-based ether with a lower safety score."]],
+  thf:[["etoac","Similar polarity (P′ 4.4 against 4.0) and no peroxides."],["methf","Bio-based ether with better health and environment scores."]],
+  dioxane:[["acetone","Same selectivity group (VI) and similar polarity."],["mek","Same selectivity group (VI), closest in polarity (P′ 4.7 against 4.8)."]],
+  methanol:[["ethanol","Same selectivity group (II), health score 3 against 7. A little weaker on silica, so you may need slightly more."],["ipa","Same group, weaker still. Useful when ethanol moves bands too far."]],
+  acn:[["ethanol","The standard green replacement, in normal and reversed phase."],["acetone","Same selectivity group (VI). Mind its UV absorbance when scanning."]],
+  tea:[["ammonia","The usual basic modifier, effective at 0.5 to 1%. Not ranked by CHEM21."]]
+};
+
+const PRESETS = [
+  {label:"Toluene : ethyl acetate : formic acid 5:4:1", plate:"np", rows:[["toluene",5],["etoac",4],["formic",1]]},
+  {label:"Chloroform : methanol 9:1", plate:"np", rows:[["chloroform",9],["methanol",1]]},
+  {label:"n-Hexane : ethyl acetate 7:3", plate:"np", rows:[["hexane",7],["etoac",3]]},
+  {label:"Ethyl acetate : methanol : water 100:13.5:10", plate:"np", rows:[["etoac",100],["methanol",13.5],["water",10]]},
+  {label:"Methanol : water 7:3 on RP-18", plate:"rp", rows:[["methanol",7],["water",3]]}
+];
+
+const PAIRS = {
+  // heptane with an alcohol is left out: on silica, alcohols elute far more strongly than their P′ suggests
+  np:[["heptane","etoac"],["heptane","acetone"],["etoac","acetone"],["ethanol","water"],["acetone","water"]],
+  rp:[["ethanol","water"],["acetone","water"],["ipa","water"]]
+};
+const ALKANES = ["heptane","hexane","cyclohexane"];
+const MAXROWS = 6;
+
+// ---------- pure logic ----------
+const r1 = n => Math.round(n * 10) / 10;
+const fmt = n => String(r1(n));
+const lc = s => s.charAt(0).toLowerCase() === "n" && s.charAt(1) === "-" ? s : s.charAt(0).toLowerCase() + s.slice(1);
+
+function assess(rows, plate){
+  const map = new Map();
+  for (const r of rows){
+    const sol = SOL[r.s]; const parts = Math.max(0, Number(r.p) || 0);
+    if (!sol || !parts) continue;
+    if (map.has(sol.id)) map.get(sol.id).parts += parts; else map.set(sol.id, {sol, parts});
+  }
+  const live = [...map.values()];
+  const total = live.reduce((a, c) => a + c.parts, 0);
+  live.forEach(c => c.f = c.parts / total);
+  const a = {live, total, frac:{rec:0,prob:0,unr:0,haz:0,hh:0}, score:null, she:null, P:null, pOut:[], flags:[]};
+  if (!total) return a;
+  let score = 0, sw = 0, ss = 0, sh = 0, se = 0, pw = 0, ps = 0;
+  for (const c of live){
+    const o = c.sol;
+    a.frac[o.cls] += c.f; score += c.f * CLS[o.cls].w;
+    if (o.s != null){ sw += c.f; ss += c.f*o.s; sh += c.f*o.h; se += c.f*o.e; }
+    if (o.p != null && !o.mod){ pw += c.f; ps += c.f*o.p; } else a.pOut.push(o.name);
+  }
+  a.score = Math.round(score);
+  if (sw) a.she = {s:ss/sw, h:sh/sw, e:se/sw};
+  if (pw){ a.P = ps/pw; a.baseFrac = pw; }
+  const soft = a.frac.prob + a.frac.unr;
+  if (a.frac.hh > 0) a.verdict = {cls:"hh", label:"Highly hazardous", text:"Contains a highly hazardous solvent. Replace it before anything else."};
+  else if (a.frac.haz > 0) a.verdict = {cls:"haz", label:"Hazardous", text:"Contains a hazardous solvent. A greener swap is available below."};
+  else if (soft > 0.105) a.verdict = {cls:"prob", label:"Problematic share", text:"No hazardous solvent, but more than a tenth of the volume is ranked problematic."};
+  else if (soft > 0) a.verdict = {cls:"rec", label:"Nearly green", text:"Recommended solvents, with a small problematic share from the modifier."};
+  else a.verdict = {cls:"rec", label:"Green", text:"Every component is a CHEM21 recommended solvent."};
+
+  const pct = f => (f*100 < 10 ? fmt(f*100) : Math.round(f*100)) + "%";
+  const order = [...live].sort((x, y) => CLS[y.sol.cls].order - CLS[x.sol.cls].order);
+  for (const c of order){
+    const o = c.sol;
+    if (o.cls === "hh" || o.cls === "haz") a.flags.push({cls:o.cls, text:`${o.name} is ranked ${CLS[o.cls].label.toLowerCase()} (${pct(c.f)} of the volume). ${o.note}`});
+    else if (o.cls === "prob" || o.cls === "unr") a.flags.push({cls:c.f > 0.105 ? "prob" : "unr", text:`${o.name}, ${pct(c.f)}. ${o.note}`});
+    else if (o.id === "methanol") a.flags.push({cls:"prob", text:`Methanol, ${pct(c.f)}. ${o.note}`});
+  }
+  const has = id => map.has(id);
+  const alk = ALKANES.filter(has).map(id => SOL[id].name);
+  if (alk.length && has("water")) a.flags.push({cls:"prob", text:`${alk.join(" and ")} and water do not mix. Expect two layers unless a co-solvent such as ethanol or acetone makes up most of the rest.`});
+  if (alk.length && has("methanol")) a.flags.push({cls:"unr", text:`Methanol is only partly miscible with ${lc(alk.join(" and "))}. Check that the mixture is one clear phase.`});
+  for (const c of live){
+    const o = c.sol;
+    if (o.bp != null && o.bp > 140 && c.f > 0.05) a.flags.push({cls:"unr", text:`${o.name} boils at ${o.bp} °C. Allow extra drying time before derivatisation or scanning.`});
+    if (o.bp != null && o.bp < 45 && o.cls !== "hh" && o.cls !== "haz") a.flags.push({cls:"unr", text:`${o.name} boils at ${o.bp} °C, so the composition drifts as it evaporates.`});
+  }
+  if (plate === "rp" && (a.frac.rec && has("water")) && map.get("water").f > 0.405) a.flags.push({cls:"unr", text:"Above about 40% water, standard RP-18 layers wet poorly. Use water-wettable RP-18 W plates."});
+  if (live.length > 4) a.flags.push({cls:"unr", text:"More than four components. Simpler mobile phases are easier to reproduce and to recycle."});
+  if (!a.flags.length) a.flags.push({cls:"rec", text:"No hazard or handling flags for this mixture."});
+  return a;
+}
+
+function replaceSolvent(rows, from, to){
+  const out = []; let moved = 0;
+  for (const r of rows){ if (r.s === from) moved += Number(r.p) || 0; }
+  let placed = false;
+  for (const r of rows){
+    if (r.s === to){ out.push({s:to, p:r1((Number(r.p)||0) + moved)}); placed = true; }
+    else if (r.s !== from) out.push({s:r.s, p:r.p});
+    else out.push(null);
+  }
+  if (!placed){ const i = out.indexOf(null); out[i] = {s:to, p:r1(moved)}; }
+  return out.filter(Boolean);
+}
+
+function swapsFor(rows, plate){
+  const a = assess(rows, plate), out = [];
+  for (const c of a.live){
+    for (const [to, why] of (SWAP[c.sol.id] || [])){
+      const nr = replaceSolvent(rows, c.sol.id, to);
+      out.push({from:c.sol, to:SOL[to], why, before:a.score, after:assess(nr, plate).score, rows:nr});
+    }
+  }
+  return out;
+}
+
+function blendsFor(rows, plate){
+  const a = assess(rows, plate);
+  if (a.P == null) return {target:null, list:[]};
+  const mods = a.live.filter(c => c.sol.mod);
+  const modF = mods.reduce((s, c) => s + c.f, 0);
+  const cur = a.live.filter(c => !c.sol.mod).map(c => c.sol.id).sort().join("+");
+  const list = [];
+  for (const [w, s] of PAIRS[plate]){
+    const pw = SOL[w].p, ps = SOL[s].p;
+    const x = (a.P - pw) / (ps - pw);
+    if (!(x > 0.02 && x < 0.98)) continue;
+    if ([w, s].sort().join("+") === cur) continue;
+    const nr = [{s:w, p:r1((1-x)*(1-modF)*100)}, {s, p:r1(x*(1-modF)*100)}, ...mods.map(c => ({s:c.sol.id, p:r1(c.f*100)}))];
+    const b = assess(nr, plate);
+    list.push({rows:nr, score:b.score, verdict:b.verdict});
+  }
+  list.sort((m, n) => n.score - m.score);
+  return {target:a.P, list:list.slice(0, 5), before:a.score, keptMods:mods.map(c => c.sol.name)};
+}
+
+function startersFor(plate, pol, nat){
+  const T = {
+    np:{
+      lip:[[["heptane",80],["etoac",20]],[["heptane",85],["acetone",15]]],
+      mid:[[["heptane",50],["etoac",50]],[["etoac",90],["ethanol",10]]],
+      pol:[[["etoac",70],["ethanol",20],["water",10]],[["butanol",4],["acoh",1],["water",1]]]
+    },
+    rp:{
+      lip:[[["ethanol",90],["water",10]],[["acetone",90],["water",10]]],
+      mid:[[["ethanol",70],["water",30]],[["acetone",70],["water",30]]],
+      pol:[[["ethanol",40],["water",60]],[["ipa",30],["water",70]]]
+    }
+  };
+  const out = [];
+  for (const base of T[plate][pol]){
+    const hasAcid = base.some(b => b[0] === "acoh");
+    if (hasAcid && nat === "base") continue;
+    const rows = base.map(([s, p]) => ({s, p}));
+    if (nat === "acid" && !hasAcid) rows.push({s:"acoh", p:1});
+    if (nat === "base") rows.push({s:"ammonia", p:1});
+    out.push({rows, score:assess(rows, plate).score, classic:hasAcid});
+  }
+  return out;
+}
+
+function mixName(rows){
+  const live = rows.filter(r => SOL[r.s] && Number(r.p) > 0);
+  if (!live.length) return "";
+  const names = live.map((r, i) => i ? lc(SOL[r.s].name) : SOL[r.s].name).join(" : ");
+  return live.length > 1 ? `${names} (${live.map(r => fmt(Number(r.p))).join(" : ")}, v/v)` : names;
+}
+
+// spread label positions so they keep a minimum gap; ds must be ascending
+function spread(ds, gap, lo, hi){
+  let cl = ds.map(d => ({n:1, sum:d, start:d}));
+  for (let merged = true; merged;){
+    merged = false;
+    for (let i = 0; i < cl.length - 1; i++){
+      const a = cl[i], b = cl[i+1];
+      if (a.start + a.n*gap > b.start){
+        const n = a.n + b.n, sum = a.sum + b.sum - b.n*a.n*gap;
+        cl.splice(i, 2, {n, sum, start:sum/n}); merged = true; break;
+      }
+    }
+  }
+  const out = [];
+  for (const c of cl){
+    const s = Math.max(lo, Math.min(hi - (c.n-1)*gap, c.start));
+    for (let j = 0; j < c.n; j++) out.push(s + j*gap);
+  }
+  return out;
+}
+// ---------- DOM ----------
+const $ = id => document.getElementById(id);
+let state, hist = [], OPT = {swaps:[], blends:[], starters:[]}, lastA = null;
+
+function defaults(){
+  return {n:3, plate:"np", vol:10, pol:"mid", nat:"neutral", filter:"all",
+    rows:[{k:1,s:"toluene",p:5},{k:2,s:"etoac",p:4},{k:3,s:"formic",p:1}]};
+}
+function setRows(list){
+  hist.push({rows:JSON.parse(JSON.stringify(state.rows)), plate:state.plate});
+  if (hist.length > 30) hist.shift();
+  state.rows = list.slice(0, MAXROWS).map(r => ({k:++state.n, s:r.s, p:r.p}));
+  renderRows(); update();
+}
+function snapshotOnly(){
+  hist.push({rows:JSON.parse(JSON.stringify(state.rows)), plate:state.plate});
+  if (hist.length > 30) hist.shift();
+}
+
+function optionsHtml(sel){
+  const groups = ["rec","prob","unr","haz","hh"];
+  return groups.map(g => `<optgroup label="${CLS[g].label}">` + LIST.filter(o => o.cls === g).map(o => `<option value="${o.id}"${o.id === sel ? " selected" : ""}>${o.name}</option>`).join("") + "</optgroup>").join("");
+}
+function renderRows(){
+  $("rows").innerHTML = state.rows.map(r => `
+    <div class="row c-${SOL[r.s].cls}" data-k="${r.k}">
+      <select id="sol-${r.k}" aria-label="Solvent">${optionsHtml(r.s)}</select>
+      <input id="parts-${r.k}" type="number" min="0" step="0.5" inputmode="decimal" value="${r.p}" aria-label="Parts by volume of ${SOL[r.s].name}">
+      <output id="pct-${r.k}"></output>
+      <output id="ml-${r.k}"></output>
+      <button class="x" type="button" data-del="${r.k}" aria-label="Remove ${SOL[r.s].name}" title="Remove">&times;</button>
+    </div>`).join("");
+}
+
+function update(){
+  const a = lastA = assess(state.rows, state.plate);
+  const total = state.rows.reduce((s, r) => s + Math.max(0, Number(r.p) || 0), 0);
+  const dp = state.vol >= 100 ? 0 : state.vol < 5 ? 2 : 1;
+  for (const r of state.rows){
+    const f = total ? Math.max(0, Number(r.p) || 0) / total : 0;
+    const row = document.querySelector(`.row[data-k="${r.k}"]`);
+    if (!row) continue;
+    row.className = "row c-" + SOL[r.s].cls;
+    $("pct-" + r.k).textContent = total ? Math.round(f*100) + "%" : "";
+    $("ml-" + r.k).textContent = total ? (f*state.vol).toFixed(dp) + " mL" : "";
+  }
+  $("add").disabled = state.rows.length >= MAXROWS;
+  $("rowhint").textContent = state.rows.length >= MAXROWS ? `Up to ${MAXROWS} components.` : "Parts are by volume; any scale works (5 : 4 : 1 or 50 : 40 : 10).";
+  $("undo").disabled = !hist.length;
+  $("plate-" + state.plate).checked = true;
+  renderVerdict(a); renderPlate(a); renderOptions(a); renderStarters(); renderAdvice(); renderSummary(a);
+}
+
+const sheCls = v => v < 3.5 ? "rec" : v < 6.5 ? "prob" : "hh";
+function renderVerdict(a){
+  const el = $("verdict");
+  if (!a.total){
+    el.innerHTML = `<div class="vhead"><p class="mixname">No solvent volumes yet</p><p class="muted">Give at least one solvent a number of parts, or load an example on the left.</p></div>`;
+    return;
+  }
+  const seg = ["rec","prob","unr","haz","hh"].filter(k => a.frac[k] > 0);
+  const m = (k, v, note) => `<div class="meter c-${sheCls(v)}"><span class="k">${k}</span><span class="v">${v.toFixed(1)} <small>of 10</small></span><span class="t"><i style="width:${v*10}%"></i></span><span class="n">${note}</span></div>`;
+  el.innerHTML = `
+    <div class="vhead">
+      <span><span class="pill c-${a.verdict.cls}">${a.verdict.label}</span></span>
+      <p class="mixname">${mixName(state.rows)}</p>
+      <p class="muted">${a.verdict.text}</p>
+    </div>
+    <div class="scoreline c-${a.verdict.cls}">
+      <div class="score num">${a.score}<small> / 100 green score</small></div>
+      <div class="scoreside">
+        <div class="bar" role="img" aria-label="Share of volume by CHEM21 ranking">${seg.map(k => `<i class="c-${k}" style="width:${a.frac[k]*100}%"></i>`).join("")}</div>
+        <div class="legend">${seg.map(k => `<span class="c-${k}"><b>${Math.round(a.frac[k]*100)}%</b> ${CLS[k].label.toLowerCase()}</span>`).join("")}</div>
+      </div>
+    </div>
+    <div class="meters">
+      ${a.she ? m("Safety", a.she.s, "flammability, peroxides") + m("Health", a.she.h, "toxicity to you") + m("Environment", a.she.e, "aquatic toxicity, volatility") : ""}
+      <div class="meter"><span class="k">Polarity P′</span><span class="v">${a.P == null ? "n/a" : a.P.toFixed(1)}</span><span class="t"><i style="width:${a.P == null ? 0 : a.P/10.2*100}%;background:var(--accent)"></i></span><span class="n">${a.P == null ? "no base solvent with a Snyder value" : a.pOut.length ? "without " + lc(a.pOut.join(", ")) : "all components"}</span></div>
+    </div>
+    <ul class="flags">${a.flags.map(f => `<li class="c-${f.cls}">${f.text}</li>`).join("")}</ul>`;
+}
+
+function renderPlate(a){
+  const wrap = $("plate");
+  const W = Math.max(280, Math.floor(wrap.clientWidth || 480)), H = 450;
+  const L = 28, R = 14, T = 32, B = 14, plotH = H - T - B, tw = (W - L - R) / 4;
+  const y = p => T + (1 - p/10.6) * plotH;
+  const tracks = ["rec","prob","haz","hh"];
+  const heads = ["Recommended","Problematic","Hazardous", tw < 104 ? "Highly haz." : "Highly hazardous"];
+  const on = new Set(a.live.map(c => c.sol.id));
+  let s = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Solvents arranged in four tracks by CHEM21 ranking, positioned by Snyder polarity index.">`;
+  s += `<rect class="pl-bg" width="${W}" height="${H}" rx="3"/>`;
+  for (const t of [0,2,4,6,8,10]) s += `<line class="pl-grid" x1="${L}" x2="${W-R}" y1="${y(t)}" y2="${y(t)}"/><text class="pl-tick" x="${L-6}" y="${y(t)+3.5}" text-anchor="end">${t}</text>`;
+  tracks.forEach((c, i) => {
+    const x0 = L + i*tw, bx = x0 + 8, bw = Math.min(20, tw*0.22);
+    if (i) s += `<line class="pl-sep" x1="${x0}" x2="${x0}" y1="${T-22}" y2="${H-B+6}"/>`;
+    s += `<text class="pl-head" x="${bx}" y="${T-14}">${heads[i]}</text>`;
+    const items = LIST.filter(o => o.cls === c && o.p != null).sort((m, n) => n.p - m.p);
+    const ys = spread(items.map(o => y(o.p)), 13, T + 2, H - B);
+    items.forEach((o, j) => {
+      const by = y(o.p), ly = ys[j], hot = on.has(o.id);
+      s += `<g${hot ? ' class="pl-on"' : ""}><title>${o.name}, P′ ${o.p}, ${CLS[o.cls].label.toLowerCase()}</title>`;
+      if (Math.abs(ly - by) > 2.5) s += `<line class="pl-lead" x1="${bx+bw}" y1="${by}" x2="${bx+bw+6}" y2="${ly}"/>`;
+      s += `<rect class="pl-band" x="${bx}" y="${by-(hot?3:2)}" width="${bw}" height="${hot?6:4}" rx="2"/>`;
+      s += `<text class="pl-lab" x="${bx+bw+8}" y="${ly+3.6}">${o.ab}</text></g>`;
+    });
+  });
+  if (a.P != null){
+    const my = y(a.P);
+    s += `<line class="pl-mix" x1="${L}" x2="${W-R}" y1="${my}" y2="${my}"/><path class="pl-mixtri" d="M${W-R+1} ${my} l10 -5.5 v11 z"/>`;
+  }
+  wrap.innerHTML = s + "</svg>";
+}
+
+function ratioText(rows){
+  return rows.map((r, i) => i ? lc(SOL[r.s].name) : SOL[r.s].name).join(" : ") + " " + rows.map(r => fmt(r.p)).join(" : ");
+}
+function deltaHtml(before, after){
+  if (after > before) return `<span class="delta">Score ${before} → <b>${after}</b></span>`;
+  if (after === before) return `<span class="delta">Score stays ${after}</span>`;
+  return `<span class="delta">Score ${before} → ${after}</span>`;
+}
+function renderOptions(a){
+  OPT.swaps = a.total ? swapsFor(state.rows, state.plate) : [];
+  $("swaps").innerHTML = OPT.swaps.length ? OPT.swaps.map((o, i) => `
+    <li>
+      <div>
+        <div class="t">${o.from.name}<span class="arrow">→</span>${o.to.name}</div>
+        <div class="meta"><span class="pill c-${o.from.cls}">${CLS[o.from.cls].label}</span><span>to</span><span class="pill c-${o.to.cls}">${CLS[o.to.cls].label}</span>${deltaHtml(o.before, o.after)}</div>
+        <p>${o.why}</p>
+      </div>
+      <button class="btn ghost sm" type="button" data-swap="${i}">Apply swap</button>
+    </li>`).join("") : `<li class="empty">${a.total ? "No single-solvent swap would make this mixture greener. Keep any problematic share as low as the separation allows." : "Add a solvent to see swaps."}</li>`;
+
+  const b = a.total ? blendsFor(state.rows, state.plate) : {target:null, list:[]};
+  OPT.blends = b.list;
+  $("blendnote").textContent = b.target == null ? "" : `Target P′ ${b.target.toFixed(1)}` + (b.keptMods.length ? `, ${lc(b.keptMods.join(" and "))} kept` : "");
+  $("blends").innerHTML = b.list.length ? b.list.map((o, i) => `
+    <li>
+      <div>
+        <div class="t num">${ratioText(o.rows)}</div>
+        <div class="meta"><span class="pill c-${o.verdict.cls}">${o.verdict.label}</span>${deltaHtml(b.before, o.score)}</div>
+      </div>
+      <button class="btn ghost sm" type="button" data-blend="${i}">Use this blend</button>
+    </li>`).join("") : `<li class="empty">${b.target == null ? "Needs at least one base solvent with a Snyder value." : state.plate === "rp" ? `No water-based green blend reaches P′ ${b.target.toFixed(1)}. Reversed-phase blends here span ethanol, acetone or isopropanol with water.` : `No other two-solvent green blend reaches P′ ${b.target.toFixed(1)}.`}</li>`;
+}
+
+function renderStarters(){
+  $("an-pol").value = state.pol; $("an-nat").value = state.nat;
+  OPT.starters = startersFor(state.plate, state.pol, state.nat);
+  $("starternote").textContent = (state.plate === "np" ? "For silica gel 60 F254 plates. " : "For RP-18 F254s plates. ") + "Switch the plate type in the builder to change these.";
+  $("starters").innerHTML = OPT.starters.map((o, i) => `
+    <li>
+      <div>
+        <div class="t num">${ratioText(o.rows)}</div>
+        <div class="meta"><span class="delta">Score ${o.score}</span>${o.classic ? "<span>the classic butanol, acetic acid, water system</span>" : ""}</div>
+      </div>
+      <button class="btn ghost sm" type="button" data-start="${i}">Load</button>
+    </li>`).join("");
+}
+function renderAdvice(){
+  const np = state.plate === "np";
+  $("advicenote").textContent = np ? "Normal phase on silica: more polar mobile phase, higher Rf." : "Reversed phase on RP-18: more organic solvent, higher Rf.";
+  const rowsA = [
+    ["Bands stay below Rf 0.2", np ? "Raise the share of the more polar solvent in steps of 5 to 10%." : "Raise the ethanol or acetone share in steps of 5 to 10%."],
+    ["Bands run above Rf 0.8", np ? "Raise the share of the non-polar solvent." : "Raise the water share."],
+    ["Bands tail or streak", "Add 0.5 to 1% acetic acid for acidic analytes, or ammonia solution for basic ones."],
+    ["Bands overlap at a good Rf", "Keep the polarity and change the selectivity: swap in a solvent from a different Snyder group at the same P′."]
+  ];
+  $("advice").innerHTML = rowsA.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("");
+}
+
+function renderTable(){
+  const F = [["all","All"],["rec","Recommended"],["prob","Problematic"],["bad","Hazardous and worse"]];
+  $("filters").innerHTML = F.map(([k, l]) => `<button class="chip" type="button" data-filter="${k}" aria-pressed="${state.filter === k}">${l}</button>`).join("");
+  const keep = o => state.filter === "all" || (state.filter === "bad" ? (o.cls === "haz" || o.cls === "hh") : state.filter === "prob" ? (o.cls === "prob" || o.cls === "unr") : o.cls === state.filter);
+  const v = x => x == null ? "–" : x;
+  const she = x => x == null ? `<td class="n">–</td>` : `<td class="n she c-${sheCls(x)}">${x}</td>`;
+  $("tbody").innerHTML = LIST.filter(keep).map(o => `
+    <tr>
+      <td class="name">${o.name}</td>
+      <td><span class="pill c-${o.cls}">${CLS[o.cls].label}</span></td>
+      ${she(o.s)}${she(o.h)}${she(o.e)}
+      <td class="n">${o.p == null ? "–" : o.p.toFixed(1)}</td><td class="n">${o.grp || "–"}</td><td class="n">${v(o.bp)}</td>
+      <td class="note">${o.note}</td>
+      <td><button class="btn quiet sm" type="button" data-add="${o.id}">Add</button></td>
+    </tr>`).join("");
+}
+
+function summaryText(a){
+  if (!a.total) return "No mobile phase entered yet.";
+  const pl = state.plate === "np" ? "silica gel 60 F254" : "RP-18 F254s";
+  const seg = ["rec","prob","unr","haz","hh"].filter(k => a.frac[k] > 0).map(k => `${Math.round(a.frac[k]*100)}% ${CLS[k].label.toLowerCase()}`).join(", ");
+  const dp = state.vol >= 100 ? 0 : state.vol < 5 ? 2 : 1;
+  const lines = [
+    `Mobile phase: ${mixName(state.rows)} on ${pl}.`,
+    `Green score ${a.score}/100 (volume-weighted CHEM21 ranking): ${seg}.`
+  ];
+  if (a.she) lines.push(`Mean CHEM21 scores: safety ${a.she.s.toFixed(1)}, health ${a.she.h.toFixed(1)}, environment ${a.she.e.toFixed(1)} (1 best, 10 worst).`);
+  if (a.P != null) lines.push(`Snyder polarity index P′ ${a.P.toFixed(1)}` + (a.pOut.length ? ` (without ${lc(a.pOut.join(", "))}).` : "."));
+  lines.push(`For ${fmt(state.vol)} mL: ` + a.live.map(c => `${(c.f*state.vol).toFixed(dp)} mL ${lc(c.sol.name)}`).join(", ") + ".");
+  return lines.join("\n");
+}
+function renderSummary(a){ $("summary").textContent = summaryText(a); }
+
+function wire(){
+  $("presets").innerHTML = PRESETS.map((p, i) => `<button class="chip" type="button" data-preset="${i}">${p.label}</button>`).join("");
+  $("rows").addEventListener("input", e => {
+    const row = e.target.closest(".row"); if (!row || e.target.tagName !== "INPUT") return;
+    const r = state.rows.find(x => x.k == row.dataset.k); if (!r) return;
+    r.p = e.target.value === "" ? 0 : Math.max(0, Number(e.target.value) || 0); update();
+  });
+  $("rows").addEventListener("change", e => {
+    const row = e.target.closest(".row"); if (!row || e.target.tagName !== "SELECT") return;
+    const r = state.rows.find(x => x.k == row.dataset.k); if (!r) return;
+    snapshotOnly(); r.s = e.target.value; renderRows(); update();
+  });
+  document.addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    const d = b.dataset;
+    if (d.del){ setRows(state.rows.filter(x => x.k != d.del)); }
+    else if (d.preset){ const p = PRESETS[d.preset]; const prev = state.plate; setRows(p.rows.map(([s, q]) => ({s, p:q}))); hist[hist.length-1].plate = prev; state.plate = p.plate; update(); }
+    else if (d.swap){ setRows(OPT.swaps[d.swap].rows); $("verdict").scrollIntoView({block:"nearest", behavior:"smooth"}); }
+    else if (d.blend){ setRows(OPT.blends[d.blend].rows); $("verdict").scrollIntoView({block:"nearest", behavior:"smooth"}); }
+    else if (d.start){ setRows(OPT.starters[d.start].rows); $("verdict").scrollIntoView({block:"nearest", behavior:"smooth"}); }
+    else if (d.add){
+      if (state.rows.some(r => r.s === d.add)){ b.textContent = "Already in"; setTimeout(() => b.textContent = "Add", 1400); }
+      else if (state.rows.length >= MAXROWS){ b.textContent = "Mixture full"; setTimeout(() => b.textContent = "Add", 1400); }
+      else { setRows([...state.rows, {s:d.add, p:1}]); b.textContent = "Added"; setTimeout(() => b.textContent = "Add", 1400); }
+    }
+    else if (d.filter){ state.filter = d.filter; renderTable(); }
+    else if (b.id === "add"){
+      const used = new Set(state.rows.map(r => r.s));
+      const next = ["ethanol","etoac","water","heptane","acetone","ipa"].find(id => !used.has(id)) || "ethanol";
+      setRows([...state.rows, {s:next, p:1}]);
+    }
+    else if (b.id === "undo"){ const h = hist.pop(); if (h){ state.rows = h.rows; state.plate = h.plate; renderRows(); update(); } }
+    else if (b.id === "copy"){
+      const text = summaryText(lastA);
+      const done = ok => { b.textContent = ok ? "Copied" : "Select the text and copy"; setTimeout(() => b.textContent = "Copy summary", 1800); };
+      try { navigator.clipboard.writeText(text).then(() => done(true), () => done(false)); } catch (err) { done(false); }
+    }
+  });
+  for (const id of ["plate-np","plate-rp"]) $(id).addEventListener("change", e => { if (e.target.checked){ state.plate = e.target.value; update(); } });
+  $("vol").addEventListener("input", e => { const v = Number(e.target.value); if (v > 0){ state.vol = Math.min(1000, v); update(); } });
+  $("an-pol").addEventListener("change", e => { state.pol = e.target.value; renderStarters(); });
+  $("an-nat").addEventListener("change", e => { state.nat = e.target.value; renderStarters(); });
+  if (window.ResizeObserver){ let w = 0; new ResizeObserver(() => { const n = $("plate").clientWidth; if (n !== w){ w = n; if (lastA) renderPlate(lastA); } }).observe($("plate")); }
+}
+
+function start(saved){
+  state = defaults();
+  if (saved && Array.isArray(saved.rows)){
+    const rows = saved.rows.filter(r => r && SOL[r.s]).slice(0, MAXROWS).map((r, i) => ({k:i+1, s:r.s, p:Math.max(0, Number(r.p) || 0)}));
+    if (rows.length){ state.rows = rows; state.n = rows.length; }
+    if (saved.plate === "rp" || saved.plate === "np") state.plate = saved.plate;
+    if (Number(saved.vol) > 0) state.vol = Math.min(1000, Number(saved.vol));
+    if (["lip","mid","pol"].includes(saved.pol)) state.pol = saved.pol;
+    if (["neutral","acid","base"].includes(saved.nat)) state.nat = saved.nat;
+    if (["all","rec","prob","bad"].includes(saved.filter)) state.filter = saved.filter;
+  }
+  $("vol").value = state.vol;
+  wire(); renderRows(); renderTable(); update();
+  window.claude?.hot?.snapshot(() => state);
+}
+if (typeof document !== "undefined"){
+  window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+}
+</script>
+</body>
+</html>

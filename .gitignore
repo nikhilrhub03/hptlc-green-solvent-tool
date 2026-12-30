@@ -1,0 +1,6 @@
+# Packaged copy of the two files above; GitHub offers its own "Download ZIP"
+*.zip
+
+__pycache__/
+*.pyc
+.DS_Store
