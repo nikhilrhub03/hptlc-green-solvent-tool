@@ -11,7 +11,9 @@ selectivity, flags hazardous solvents, and suggests greener solvents and blends
 at the same polarity.
 
 **Try it in the browser:** https://nikhilrhub03.github.io/hptlc-green-solvent-tool/
-(core features, nothing to install). The Python tool below has everything.
+(nothing to install). The browser page and the Python tool below calculate the
+same figures and write the same reports; the Python tool adds a desktop window
+and a command line.
 
 There is one code file: `green_hptlc_selector.py`. It needs Python 3.9 or newer
 and nothing else.
@@ -140,9 +142,10 @@ Other files:
 | File | Purpose |
 | --- | --- |
 | `tests/test_selector.py` | 48 automatic tests of the calculations, reports, command line and window |
+| `tests/test_browser_page.py` | 15 tests that run the browser page's code and compare it with the Python tool |
 | `.github/workflows/tests.yml` | Runs the tests on GitHub after every push |
 | `pyproject.toml` | Lets `pip` install the tool as the command `green-hptlc` |
-| `index.html` | The browser version (core features) |
+| `index.html` | The browser version: one self-contained page with its own copy of the tables and formulas |
 | `GITHUB-STEPS.md` | How this project was put on GitHub, step by step |
 
 ## The calculations
@@ -231,7 +234,8 @@ the selectivity.
     python green_hptlc_selector.py --selftest
 
 GitHub runs the same checks after every push; the badge at the top of this
-page shows the result.
+page shows the result. The tests of the browser page need Node.js
+(https://nodejs.org); without it they are skipped.
 
 To install it as a command (optional):
 

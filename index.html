@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Green HPTLC mobile phase selector</title>
-<meta name="claude:search" content="A tool for choosing green solvents as the mobile phase in HPTLC (high-performance thin-layer chromatography). You enter the solvents and ratios you run now, and it rates the mixture with CHEM21 solvent rankings, estimates Snyder polarity, flags hazardous solvents and proposes greener swaps and polarity-matched blends. It shows a green plate-style polarity map and a solvent reference table. Also called a green solvent selection guide or TLC mobile phase greenness calculator.">
+<meta name="claude:search" content="A tool for choosing green solvents as the mobile phase in HPTLC (high-performance thin-layer chromatography). You enter the solvents and ratios you run now, and it rates the mixture with CHEM21 solvent rankings, estimates Snyder polarity, flags hazardous solvents and proposes greener swaps and polarity-matched blends. It also scores the mobile phase on the Analytical Eco-Scale, gives selectivity and match figures, compares several methods side by side, saves them to a file and writes PDF, HTML or text reports. It shows a green plate-style polarity map and a solvent reference table. Also called a green solvent selection guide or TLC mobile phase greenness calculator.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&display=swap">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600;700&display=swap">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600&display=swap">
 <style>
 :root{
   /* Layout: a two-column bench (build the mixture left, verdict right), then the polarity plate
-     beside the greener options. Starter, reference table and method notes follow full width. */
+     beside the swaps, then blends, Eco-Scale, starter, comparison, reference table, report and notes. */
   --bg:#edf0ec; --surface:#fafbf9; --ink:#14221c; --muted:#55665d; --line:#cdd6cf;
   --accent:#5a37d0; --on-accent:#ffffff;
   --ok:#1b7a43; --warn:#946200; --bad:#bf4410; --worst:#a1123a; --unr:#637269;
@@ -71,6 +71,7 @@ a{color:var(--accent)}
 
 .grid2{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:24px;align-items:start}
 @media (max-width:860px){.grid2{grid-template-columns:minmax(0,1fr)}}
+@media (min-width:861px){.grid2.even{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:18px;display:flex;flex-direction:column;gap:16px;min-width:0}
 .panel-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
 
@@ -119,8 +120,7 @@ fieldset.field{border:0;margin:0;padding:0}
 .bar i+i{border-left:2px solid var(--bg)}
 .legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--muted)}
 .legend b{color:var(--c);font-weight:700}
-.meters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:12px 0}
-@media (max-width:520px){.meters{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.meters{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:12px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:12px 0}
 .meter{display:flex;flex-direction:column;gap:4px;min-width:0}
 .meter .k{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
 .meter .v{font-family:var(--font-data);font-size:22px;font-weight:600;line-height:1.1}
@@ -128,6 +128,12 @@ fieldset.field{border:0;margin:0;padding:0}
 .meter .t{height:5px;border-radius:3px;background:var(--line);overflow:hidden}
 .meter .t i{display:block;height:100%;background:var(--c);transition:width .25s ease}
 .meter .n{font-size:12px;color:var(--muted);line-height:1.3}
+.facts{margin:0;display:flex;flex-direction:column}
+.facts div{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,8fr);gap:14px;padding:7px 0;border-bottom:1px solid var(--line);font-size:14.5px}
+.facts div:first-child{padding-top:0}
+.facts dt{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);padding-top:2px}
+.facts dd{margin:0;overflow-wrap:anywhere}
+@media (max-width:520px){.facts div{grid-template-columns:minmax(0,1fr);gap:2px}}
 .flags{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:7px}
 .flags li{display:grid;grid-template-columns:20px minmax(0,1fr);gap:8px;font-size:14.5px;padding:7px 10px;border-radius:6px;border-left:4px solid var(--c);background:color-mix(in srgb,var(--c) 8%,var(--surface))}
 .flags li::before{font-weight:700;color:var(--c)}
@@ -165,6 +171,13 @@ fieldset.field{border:0;margin:0;padding:0}
 .opts .meta{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:13px;color:var(--muted);margin-top:3px}
 .delta{font-family:var(--font-data);font-size:13px}
 .delta b{color:var(--ok)}
+.delta.plain b{color:var(--ink)}
+.keep{text-transform:none}
+.opts p.small{font-size:13px}
+.score.md{font-size:54px}
+.btngroup{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.controls.end{align-items:flex-end}
+.field input[type=text]{width:230px}
 .empty{font-size:14.5px;color:var(--muted);padding:6px 0}
 .stack{display:flex;flex-direction:column;gap:10px;min-width:0}
 .stack24{display:flex;flex-direction:column;gap:24px;min-width:0}
@@ -178,17 +191,23 @@ fieldset.field{border:0;margin:0;padding:0}
 
 /* table */
 .tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
-table{border-collapse:collapse;width:100%;min-width:820px;font-size:14px}
-th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+table{border-collapse:collapse;width:100%;min-width:900px;font-size:14px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
 tr:last-child td{border-bottom:0}
 th{font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);white-space:nowrap;background:color-mix(in srgb,var(--bg) 60%,var(--surface))}
 td.n,th.n{text-align:right;font-family:var(--font-data);font-variant-numeric:tabular-nums;white-space:nowrap}
 td.she{font-weight:600;color:var(--c)}
-td.note{color:var(--muted);min-width:260px;max-width:420px}
+td.note{color:var(--muted);min-width:220px;max-width:420px}
 td.name{font-weight:700;white-space:nowrap}
+td.name.long{white-space:normal;min-width:130px;overflow-wrap:anywhere}
+td.acts{white-space:nowrap}
+td.total{font-weight:700}
+td.empty{padding:14px 12px}
+table.tight{min-width:0}
+tr.best td:first-child{box-shadow:inset 4px 0 0 var(--ok)}
 
 /* summary + notes */
-pre.sum{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--font-data);font-size:13px;line-height:1.55;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:12px}
+pre.sum{margin:0;white-space:pre;overflow:auto;max-height:30rem;font-family:var(--font-data);font-size:12.5px;line-height:1.5;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:12px}
 .notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px 28px}
 .notes p{font-size:14.5px;color:var(--muted);max-width:65ch}
 .notes strong{color:var(--ink)}
@@ -202,7 +221,7 @@ pre.sum{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--f
   <header class="mast">
     <h1>Green mobile phase selector for HPTLC</h1>
     <p class="lede">Enter the mobile phase you run today. The tool rates it against the CHEM21 solvent guide, then proposes greener solvents and blends that keep the same polarity, so the separation has a fair chance of surviving the swap.</p>
-    <p class="lede">This browser version has the core features. The Python tool adds the Analytical Eco-Scale, three-solvent blends, method comparison and PDF reports: <a href="https://github.com/nikhilrhub03/hptlc-green-solvent-tool">get it on GitHub</a>.</p>
+    <p class="lede">It also scores the mobile phase on the Analytical Eco-Scale, compares methods side by side and writes the report as PDF, HTML or text. The same tool is available as a Python program with a command line: <a href="https://github.com/nikhilrhub03/hptlc-green-solvent-tool">get it on GitHub</a>.</p>
   </header>
 
   <section class="grid2" aria-label="Mobile phase workbench">
@@ -257,12 +276,52 @@ pre.sum{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--f
       <div class="panel">
         <div class="panel-head"><h2>Swap one solvent</h2></div>
         <ul class="opts" id="swaps"></ul>
-      </div>
-      <div class="panel">
-        <div class="panel-head"><h2>Rebuild at the same polarity</h2><span class="small muted" id="blendnote"></span></div>
-        <ul class="opts" id="blends"></ul>
+        <p class="small muted">The match figure says how closely the replacement behaves like the solvent it replaces, from 0 to 100.</p>
       </div>
     </div>
+  </section>
+
+  <section class="stack" aria-label="Blends at the same polarity">
+    <div class="panel-head"><h2>Rebuild at the same polarity</h2><span class="small muted" id="blendnote"></span></div>
+    <p class="small muted">Green blends calculated to match the polarity of your mixture. Matching P′ matches strength only roughly, so confirm on a plate. In a three-solvent blend, changing the ratio of the two stronger solvents adjusts selectivity at the same polarity.</p>
+    <div class="grid2 even">
+      <div class="panel"><h3>Two solvents</h3><ul class="opts" id="blends"></ul></div>
+      <div class="panel"><h3>Three solvents</h3><ul class="opts" id="ternary"></ul></div>
+    </div>
+  </section>
+
+  <section class="grid2" aria-label="Analytical Eco-Scale">
+    <div class="panel">
+      <div class="panel-head"><h2>Analytical Eco-Scale</h2></div>
+      <p class="small muted">A published metric: start at 100 and subtract penalty points for the hazard and amount of every solvent, and for the waste. This figure covers the mobile phase and its waste. For a whole-method score, enter the points of sample preparation and derivatisation as other reagents.</p>
+      <div class="fields" style="border-top:0;padding-top:0">
+        <label class="field"><span>Waste</span>
+          <select id="eco-waste">
+            <option value="recycling">Recycled, 0 points</option>
+            <option value="degradation">Degraded, 1 point</option>
+            <option value="passivation">Passivated, 2 points</option>
+            <option value="none">No treatment, 3 points</option>
+          </select>
+        </label>
+        <label class="field"><span>Energy per sample</span>
+          <select id="eco-energy">
+            <option value="0">Up to 0.1 kWh, 0 points</option>
+            <option value="1">Up to 1.5 kWh, 1 point</option>
+            <option value="2">More than 1.5 kWh, 2 points</option>
+          </select>
+        </label>
+        <label class="field"><span>Occupational hazard</span>
+          <select id="eco-occ">
+            <option value="0">Closed chamber, 0 points</option>
+            <option value="3">Vapours reach the air, 3 points</option>
+          </select>
+        </label>
+        <label class="field"><span>Other reagents, points</span>
+          <input type="number" id="eco-other" min="0" max="100" step="1" inputmode="numeric">
+        </label>
+      </div>
+    </div>
+    <div class="stack" id="eco" aria-live="polite"></div>
   </section>
 
   <section class="grid2" aria-label="Starting without a method">
@@ -294,50 +353,102 @@ pre.sum{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--f
     </div>
   </section>
 
+  <section class="stack" aria-label="Compare methods">
+    <div class="panel-head">
+      <h2>Compare methods</h2>
+      <div class="btngroup">
+        <button class="btn quiet sm" id="mopen" type="button">Open methods file</button>
+        <button class="btn quiet sm" id="msave" type="button">Save methods file</button>
+        <input type="file" id="mfile" accept=".json,application/json" hidden>
+      </div>
+    </div>
+    <p class="small muted">Keep several mobile phases side by side, for example the method you run now and its greener candidates. Each keeps its own plate and volume; the Eco-Scale settings apply to all. A methods file also opens in the Python tool.</p>
+    <div class="controls end">
+      <label class="field"><span>Name, optional</span>
+        <input type="text" id="mname" maxlength="60" autocomplete="off">
+      </label>
+      <button class="btn sm" id="madd" type="button">Add current mobile phase</button>
+      <span class="small muted" id="cmpmsg" aria-live="polite"></span>
+    </div>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th class="n">#</th><th>Name</th><th>Mobile phase and selectivity</th><th>Plate</th><th>Verdict</th><th class="n">Green score</th><th class="n">Eco-Scale</th><th class="n">P′</th><th class="n">Hazardous</th><th></th></tr></thead>
+        <tbody id="cmpbody"></tbody>
+      </table>
+    </div>
+    <p class="small muted" id="cmpnote"></p>
+    <div class="btngroup" id="cmpsave">
+      <span class="small muted">Save the comparison report as</span>
+      <button class="btn ghost sm" type="button" data-save="pdf" data-scope="methods">PDF</button>
+      <button class="btn ghost sm" type="button" data-save="html" data-scope="methods">HTML</button>
+      <button class="btn ghost sm" type="button" data-save="txt" data-scope="methods">Text</button>
+    </div>
+  </section>
+
   <section class="stack" aria-label="Solvent reference">
     <div class="panel-head">
       <h2>Solvent reference</h2>
       <div class="chips" id="filters"></div>
     </div>
-    <p class="small muted">S, H and E are the CHEM21 safety, health and environment scores: 1 is best, 10 is worst. Rankings are the guide's final ones, after discussion.</p>
+    <p class="small muted">S, H and E are the CHEM21 safety, health and environment scores: 1 is best, 10 is worst. Rankings are the guide's final ones, after discussion. ε° is the solvent strength on bare silica. Eco pts are the Eco-Scale hazard points: the number of GHS pictograms, doubled for the signal word Danger.</p>
     <div class="tablewrap">
       <table>
-        <thead><tr><th>Solvent</th><th>CHEM21 ranking</th><th class="n">S</th><th class="n">H</th><th class="n">E</th><th class="n">P′</th><th class="n">Group</th><th class="n">bp, °C</th><th>On the plate</th><th></th></tr></thead>
+        <thead><tr><th>Solvent</th><th>CHEM21 ranking</th><th class="n">S</th><th class="n">H</th><th class="n">E</th><th class="n">P′</th><th class="n">Group</th><th class="n"><span class="keep">ε°</span></th><th class="n">Eco pts</th><th class="n">bp, °C</th><th>On the plate</th><th></th></tr></thead>
         <tbody id="tbody"></tbody>
       </table>
     </div>
   </section>
 
-  <section class="grid2" aria-label="Summary and method">
-    <div class="panel">
-      <div class="panel-head">
-        <h2>Summary for your notebook</h2>
-        <button class="btn sm" id="copy" type="button">Copy summary</button>
+  <section class="panel" aria-label="Report">
+    <div class="panel-head">
+      <h2>Report for your notebook</h2>
+      <div class="btngroup">
+        <button class="btn sm" id="copy" type="button">Copy report</button>
+        <button class="btn ghost sm" type="button" data-save="pdf" data-scope="current">Save as PDF</button>
+        <button class="btn ghost sm" type="button" data-save="html" data-scope="current">Save as HTML</button>
+        <button class="btn ghost sm" type="button" data-save="txt" data-scope="current">Save as text</button>
       </div>
-      <pre class="sum" id="summary"></pre>
     </div>
-    <div class="stack">
-      <h2>How the numbers are made</h2>
-      <div class="notes">
-        <div><p><strong>Rankings.</strong> Solvent rankings and S, H, E scores follow the CHEM21 selection guide (Prat et al., <a href="https://doi.org/10.1039/C5GC01008J">Green Chem. 2016, 18, 288</a>). They were typed in from the published guide, so check any value you plan to cite against the paper.</p></div>
-        <div><p><strong>Green score.</strong> Each solvent counts by its share of the volume: recommended 100, problematic 50, hazardous 15, highly hazardous 0. This is a screening index made for this tool, not a published metric. For a thesis or paper, report an established one such as AGREE, GAPI or the Analytical Eco-Scale alongside it.</p></div>
-        <div><p><strong>Polarity.</strong> P′ is the volume-weighted Snyder polarity index of the base solvents (Snyder, J. Chromatogr. Sci. 1978, 16, 223). Acid and base modifiers are left out. Matching P′ matches eluent strength roughly; it does not match selectivity.</p></div>
-        <div><p><strong>Limits.</strong> Every suggestion is a starting point for the bench. Run the plate, check Rf and resolution, and revalidate the method before replacing a mobile phase in routine work.</p></div>
-      </div>
+    <div class="fields" style="border-top:0;padding-top:0">
+      <label class="field"><span>Runs per year, optional</span>
+        <input type="number" id="runs" min="0" max="100000" step="1" inputmode="numeric">
+      </label>
+      <p class="small muted" style="align-self:flex-end;max-width:60ch">With a number of runs, the report adds the litres of solvent used per year in each CHEM21 ranking.</p>
+    </div>
+    <pre class="sum" id="summary" tabindex="0" aria-label="Report text"></pre>
+  </section>
+
+  <section class="stack" aria-label="Method">
+    <h2>How the numbers are made</h2>
+    <div class="notes">
+      <div><p><strong>Rankings.</strong> Solvent rankings and S, H, E scores follow the CHEM21 selection guide (Prat et al., <a href="https://doi.org/10.1039/C5GC01008J">Green Chem. 2016, 18, 288</a>). They were typed in from the published guide, so check any value you plan to cite against the paper.</p></div>
+      <div><p><strong>Green score.</strong> Each solvent counts by its share of the volume: recommended 100, problematic 50, hazardous 15, highly hazardous 0. This is a screening index made for this tool, not a published metric. For a thesis or paper, report a published one alongside it, such as the Analytical Eco-Scale here, AGREE or GAPI.</p></div>
+      <div><p><strong>Polarity.</strong> P′ is the volume-weighted Snyder polarity index of the base solvents (Snyder, J. Chromatogr. Sci. 1978, 16, 223). Acid and base modifiers are left out. Matching P′ matches eluent strength roughly; it does not match selectivity.</p></div>
+      <div><p><strong>Selectivity and strength.</strong> Solvents in one Snyder selectivity group interact with analytes in a similar way, so a swap inside a group changes the band order least. The selectivity line gives the share of the base solvents in each group. ε° is Snyder's solvent strength on bare silica; the strongest solvent present largely sets the Rf range. The values follow the table of Snyder, Kirkland and Dolan, and published tables differ slightly, so check a value before citing it.</p></div>
+      <div><p><strong>Match figures.</strong> For a swap, 0 to 100, a heuristic of this tool: polarity (full marks at the same P′, none at a difference of 2), selectivity group (same or not) and strength on silica (none at a difference of 0.3), weighted 50 : 30 : 20 on silica and 60 : 40 on RP-18. For a blend, the figure is the share of selectivity groups it has in common with your mixture.</p></div>
+      <div><p><strong>Analytical Eco-Scale.</strong> After Gałuszka et al. (<a href="https://doi.org/10.1016/j.trac.2012.03.013">TrAC 2012, 37, 61</a>). Each solvent costs amount points (under 10 mL 1, up to 100 mL 2, more 3) times hazard points. Waste costs 1 under 1 mL, 3 up to 10 mL and 5 above, plus 0 to 3 for its treatment. Above 75 is an excellent green analysis, above 50 acceptable. Hazard labelling is the EU harmonised classification as listed by PubChem on 30 December 2026; a supplier's safety data sheet can differ.</p></div>
+      <div><p><strong>When the two scores disagree.</strong> The Eco-Scale counts hazard pictograms, so it does not tell a suspected carcinogen from a flammable liquid. Chloroform : methanol 9:1 scores 84 on the Eco-Scale while its verdict is highly hazardous. Read the verdict and the flags before choosing.</p></div>
+      <div><p><strong>Limits.</strong> Every suggestion is a starting point for the bench. Run the plate, check Rf and resolution, and revalidate the method before replacing a mobile phase in routine work.</p></div>
     </div>
   </section>
 
 </div>
 
 <script>
+// The calculations below mirror green_hptlc_selector.py (same tables, same formulas, same
+// rounding), so the page and the Python tool give the same figures and the same report.
+// tests/test_browser_page.py checks that.
+const VERSION = "2.0.0";
+
 // ---------- data ----------
 const CLS = {
-  rec: {label:"Recommended", w:100, order:0},
-  prob:{label:"Problematic", w:50, order:1},
-  unr: {label:"Not ranked", w:50, order:2},
-  haz: {label:"Hazardous", w:15, order:3},
-  hh:  {label:"Highly hazardous", w:0, order:4}
+  rec: {label:"Recommended", w:100, order:0, colour:"#1b7a43"},
+  prob:{label:"Problematic", w:50, order:1, colour:"#946200"},
+  unr: {label:"Not ranked", w:50, order:2, colour:"#637269"},
+  haz: {label:"Hazardous", w:15, order:3, colour:"#bf4410"},
+  hh:  {label:"Highly hazardous", w:0, order:4, colour:"#a1123a"}
 };
+const RANKS = Object.keys(CLS);
 // s,h,e: CHEM21 scores. p: Snyder polarity index. grp: Snyder selectivity group. bp in °C. mod: used as acid/base modifier.
 const LIST = [
   {id:"water",name:"Water",ab:"Water",cls:"rec",s:1,h:1,e:1,p:10.2,grp:"VIII",bp:100,note:"The greenest solvent there is. On silica it is a very strong eluent, so keep its share small."},
@@ -373,12 +484,13 @@ const LIST = [
   {id:"ccl4",name:"Carbon tetrachloride",ab:"CCl4",cls:"hh",s:2,h:7,e:10,p:1.6,grp:"",bp:77,note:"Ozone-depleting and toxic to the liver. Banned for routine use."}
 ];
 const SOL = Object.fromEntries(LIST.map(o => [o.id, o]));
+const known = id => typeof id === "string" && Object.prototype.hasOwnProperty.call(SOL, id);
 
 const SWAP = {
   hexane:[["heptane","Same strength on silica without the neurotoxicity. Usually a direct one-for-one swap."]],
   ccl4:[["heptane","Non-polar and far safer. Slightly weaker, so add a little more of the polar solvent."]],
   chloroform:[["etoac","Close in polarity (P′ 4.4 against 4.1) but from a different selectivity group, so re-check the band order."]],
-  dcm:[["etoac","Stronger than dichloromethane (P′ 4.4 against 3.1). Dilute it with heptane, or use a matched blend below."]],
+  dcm:[["etoac","Stronger than dichloromethane (P′ 4.4 against 3.1). Dilute it with heptane, or use a matched blend."]],
   benzene:[["anisole","Same aromatic selectivity group (VII), with a health score of 1 against 10."],["toluene","Closest behaviour. Still problematic, but no longer a known carcinogen."]],
   toluene:[["anisole","Same aromatic selectivity group (VII), health score 1 against 6. More polar (P′ 3.8), so cut the polar partner a little. Dry plates longer."]],
   ether:[["etoac","Recommended and non-peroxide-forming. Stronger than ether, so dilute with heptane."],["methf","Closest ether behaviour with a much better safety score."]],
@@ -403,26 +515,99 @@ const PAIRS = {
   np:[["heptane","etoac"],["heptane","acetone"],["etoac","acetone"],["ethanol","water"],["acetone","water"]],
   rp:[["ethanol","water"],["acetone","water"],["ipa","water"]]
 };
+// three-solvent blends: [the two solvents kept at a fixed ratio, the solvent whose share is solved for]
+const TERNARY = {
+  np:[[["etoac","anisole"],"heptane"],[["acetone","anisole"],"heptane"],[["etoac","acetone"],"heptane"]],
+  rp:[[["ethanol","acetone"],"water"],[["ethanol","ipa"],"water"],[["acetone","ipa"],"water"]]
+};
+const TERNARY_RATIOS = [[1,1],[2,1],[1,2]];
 const ALKANES = ["heptane","hexane","cyclohexane"];
+const PLATES = {np:"silica gel 60 F254 (normal phase)", rp:"RP-18 F254s (reversed phase)"};
 const MAXROWS = 6;
 
-// ---------- pure logic ----------
-const r1 = n => Math.round(n * 10) / 10;
-const fmt = n => String(r1(n));
-const lc = s => s.charAt(0).toLowerCase() === "n" && s.charAt(1) === "-" ? s : s.charAt(0).toLowerCase() + s.slice(1);
+// Solvent strength on bare silica, Snyder's ε° (0 = n-alkane; higher = stronger eluent).
+// After Snyder, Kirkland and Dolan; published tables differ slightly.
+const E0 = {heptane:0.00, hexane:0.00, ccl4:0.11, toluene:0.22, benzene:0.25, chloroform:0.26, dcm:0.30, ether:0.43,
+  mtbe:0.48, etoac:0.48, dioxane:0.51, acn:0.52, thf:0.53, acetone:0.53, ipa:0.60, methanol:0.70};
 
+// GHS labelling for the Analytical Eco-Scale: [number of hazard pictograms, signal word].
+// EU CLP harmonised classification as listed by PubChem, retrieved 2026-12-30. Anisole, 2-MeTHF and
+// CPME have no harmonised entry; theirs is the ECHA notification summary.
+const GHS = {
+  water:[0,""], ethanol:[1,"Danger"], ipa:[2,"Danger"], butanol:[3,"Danger"], etoac:[2,"Danger"], buoac:[2,"Warning"],
+  acetone:[2,"Danger"], mek:[2,"Danger"], methanol:[3,"Danger"], anisole:[2,"Warning"], dmc:[1,"Danger"],
+  heptane:[4,"Danger"], cyclohexane:[4,"Danger"], toluene:[3,"Danger"], thf:[3,"Danger"], methf:[3,"Danger"],
+  cpme:[2,"Danger"], acn:[2,"Danger"], acoh:[2,"Danger"], formic:[3,"Danger"], etlac:[3,"Danger"], ammonia:[2,"Danger"],
+  hexane:[4,"Danger"], dcm:[1,"Warning"], mtbe:[2,"Danger"], dioxane:[3,"Danger"], tea:[3,"Danger"], ether:[2,"Danger"],
+  chloroform:[2,"Danger"], benzene:[3,"Danger"], ccl4:[2,"Danger"]
+};
+// Eco-Scale penalty points for what happens to the waste
+const WASTE = {
+  recycling:{pp:0, label:"Recycled"}, degradation:{pp:1, label:"Degraded"},
+  passivation:{pp:2, label:"Passivated"}, none:{pp:3, label:"No treatment"}
+};
+
+// ---------- numbers and text ----------
+// A number with d decimals, rounded as Python does it: an exact half goes to the even digit.
+function pyFixed(x, d){
+  const tie = x * 2 ** (d + 1);
+  if (Number.isInteger(tie) && Math.abs(tie) % 2 === 1){
+    const n = Math.floor(x * 10 ** d);
+    return ((n % 2 === 0 ? n : n + 1) / 10 ** d).toFixed(d);
+  }
+  return x.toFixed(d);
+}
+const pyRound = (x, d = 0) => Number(pyFixed(x, d));
+const fmt = n => pyFixed(n, 1).replace(/\.0$/, "");
+const lc = s => s.charAt(0).toLowerCase() === "n" && s.charAt(1) === "-" ? s : s.charAt(0).toLowerCase() + s.slice(1);
+const padR = (s, n) => String(s).padEnd(n);
+const padL = (s, n) => String(s).padStart(n);
+const esc = s => String(s).replace(/[&<>"']/g, ch => ({"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#x27;"}[ch]));
+
+// Plain characters for text and PDF reports.
+const PLAIN = [["ε°","e0"],["°C","C"],["′","'"],["→","->"],["−","-"],["–","-"],["—","-"],["×","x"],["ł","l"],["“",'"'],["”",'"'],["’","'"]];
+const plain = s => PLAIN.reduce((t, [a, b]) => t.split(a).join(b), s);
+
+// Break text into lines of at most `width` characters, the way Python's textwrap does:
+// at spaces, and after the hyphen of a hyphenated word.
+let WORDSEP;
+try {
+  WORDSEP = new RegExp("( +|(?<=[\\w!\"'&.,?])-{2,}(?=\\w)|[^ ]+?(?:-(?:(?<=[A-Za-z_]{2}-)|(?<=[A-Za-z_]-[A-Za-z_]-))(?=[A-Za-z_]-?[A-Za-z_])|(?= |$)|(?<=[\\w!\"'&.,?])(?=-{2,}\\w)))");
+} catch (err) {
+  WORDSEP = /( +)/;   // older browsers: break at spaces only
+}
+function wrap(text, width, first = "", rest = ""){
+  const chunks = text.split(WORDSEP).filter(Boolean).reverse();
+  const lines = [];
+  while (chunks.length){
+    const cur = []; let len = 0;
+    const indent = lines.length ? rest : first, room = width - indent.length;
+    if (lines.length && !chunks[chunks.length - 1].trim()) chunks.pop();
+    while (chunks.length && len + chunks[chunks.length - 1].length <= room){ len += chunks[chunks.length - 1].length; cur.push(chunks.pop()); }
+    if (chunks.length && chunks[chunks.length - 1].length > room){      // a word longer than a line: cut it
+      const space = room < 1 ? 1 : room - len, word = chunks[chunks.length - 1];
+      cur.push(word.slice(0, space)); chunks[chunks.length - 1] = word.slice(space);
+    }
+    if (cur.length && !cur[cur.length - 1].trim()) cur.pop();
+    if (cur.length) lines.push(indent + cur.join(""));
+  }
+  return lines;
+}
+
+// ---------- assessment ----------
+// A mixture is a list of rows {s: solvent id, p: parts by volume}.
 function assess(rows, plate){
   const map = new Map();
   for (const r of rows){
-    const sol = SOL[r.s]; const parts = Math.max(0, Number(r.p) || 0);
-    if (!sol || !parts) continue;
-    if (map.has(sol.id)) map.get(sol.id).parts += parts; else map.set(sol.id, {sol, parts});
+    const parts = Math.max(0, Number(r.p) || 0);
+    if (!known(r.s) || !parts) continue;
+    if (map.has(r.s)) map.get(r.s).parts += parts; else map.set(r.s, {sol:SOL[r.s], parts});
   }
   const live = [...map.values()];
   const total = live.reduce((a, c) => a + c.parts, 0);
-  live.forEach(c => c.f = c.parts / total);
-  const a = {live, total, frac:{rec:0,prob:0,unr:0,haz:0,hh:0}, score:null, she:null, P:null, pOut:[], flags:[]};
+  const a = {live, total, frac:{rec:0,prob:0,unr:0,haz:0,hh:0}, score:null, she:null, P:null, pOut:[], verdict:null, flags:[]};
   if (!total) return a;
+  live.forEach(c => c.f = c.parts / total);
   let score = 0, sw = 0, ss = 0, sh = 0, se = 0, pw = 0, ps = 0;
   for (const c of live){
     const o = c.sol;
@@ -430,17 +615,18 @@ function assess(rows, plate){
     if (o.s != null){ sw += c.f; ss += c.f*o.s; sh += c.f*o.h; se += c.f*o.e; }
     if (o.p != null && !o.mod){ pw += c.f; ps += c.f*o.p; } else a.pOut.push(o.name);
   }
-  a.score = Math.round(score);
+  a.score = pyRound(score);
   if (sw) a.she = {s:ss/sw, h:sh/sw, e:se/sw};
-  if (pw){ a.P = ps/pw; a.baseFrac = pw; }
+  if (pw) a.P = ps/pw;
+  // the worst solvent present decides, however small its share
   const soft = a.frac.prob + a.frac.unr;
   if (a.frac.hh > 0) a.verdict = {cls:"hh", label:"Highly hazardous", text:"Contains a highly hazardous solvent. Replace it before anything else."};
-  else if (a.frac.haz > 0) a.verdict = {cls:"haz", label:"Hazardous", text:"Contains a hazardous solvent. A greener swap is available below."};
+  else if (a.frac.haz > 0) a.verdict = {cls:"haz", label:"Hazardous", text:"Contains a hazardous solvent. A greener swap is available."};
   else if (soft > 0.105) a.verdict = {cls:"prob", label:"Problematic share", text:"No hazardous solvent, but more than a tenth of the volume is ranked problematic."};
   else if (soft > 0) a.verdict = {cls:"rec", label:"Nearly green", text:"Recommended solvents, with a small problematic share from the modifier."};
   else a.verdict = {cls:"rec", label:"Green", text:"Every component is a CHEM21 recommended solvent."};
 
-  const pct = f => (f*100 < 10 ? fmt(f*100) : Math.round(f*100)) + "%";
+  const pct = f => (f*100 < 10 ? fmt(f*100) : String(pyRound(f*100))) + "%";
   const order = [...live].sort((x, y) => CLS[y.sol.cls].order - CLS[x.sol.cls].order);
   for (const c of order){
     const o = c.sol;
@@ -457,39 +643,128 @@ function assess(rows, plate){
     if (o.bp != null && o.bp > 140 && c.f > 0.05) a.flags.push({cls:"unr", text:`${o.name} boils at ${o.bp} °C. Allow extra drying time before derivatisation or scanning.`});
     if (o.bp != null && o.bp < 45 && o.cls !== "hh" && o.cls !== "haz") a.flags.push({cls:"unr", text:`${o.name} boils at ${o.bp} °C, so the composition drifts as it evaporates.`});
   }
-  if (plate === "rp" && (a.frac.rec && has("water")) && map.get("water").f > 0.405) a.flags.push({cls:"unr", text:"Above about 40% water, standard RP-18 layers wet poorly. Use water-wettable RP-18 W plates."});
+  if (plate === "rp" && has("water") && map.get("water").f > 0.405) a.flags.push({cls:"unr", text:"Above about 40% water, standard RP-18 layers wet poorly. Use water-wettable RP-18 W plates."});
   if (live.length > 4) a.flags.push({cls:"unr", text:"More than four components. Simpler mobile phases are easier to reproduce and to recycle."});
   if (!a.flags.length) a.flags.push({cls:"rec", text:"No hazard or handling flags for this mixture."});
   return a;
 }
 
+// ---------- selectivity and strength on silica ----------
+const INERT = "inert", UNASSIGNED = "no group";
+const groupOf = o => o.grp || (ALKANES.includes(o.id) || o.id === "ccl4" ? INERT : UNASSIGNED);
+
+// Share of the base-solvent volume in each Snyder selectivity group (modifiers left out).
+function selectivityProfile(rows){
+  const base = assess(rows).live.filter(c => !c.sol.mod);
+  const total = base.reduce((s, c) => s + c.parts, 0);
+  const profile = new Map();
+  for (const c of base){ const g = groupOf(c.sol); profile.set(g, (profile.get(g) || 0) + c.parts / total); }
+  return profile;
+}
+function profileText(profile){
+  const word = g => g === INERT ? "inert diluent" : g === UNASSIGNED ? "no group assigned" : "group " + g;
+  return [...profile].sort((x, y) => y[1] - x[1]).map(([g, f]) => `${word(g)} ${pyRound(f*100)}%`).join(", ");
+}
+// How much two mixtures share selectivity groups, 0 to 1. Volume without a group never counts.
+function selectivityOverlap(rowsA, rowsB){
+  const pa = selectivityProfile(rowsA), pb = selectivityProfile(rowsB);
+  let sum = 0;
+  for (const [g, f] of pa) if (g !== UNASSIGNED) sum += Math.min(f, pb.get(g) || 0);
+  return sum;
+}
+// Base solvents with their ε°, weakest first; and the names of those with no value.
+function silicaStrengths(a){
+  const list = [], missing = [];
+  for (const c of a.live){
+    if (c.sol.mod) continue;
+    if (c.sol.id in E0) list.push([c.sol, E0[c.sol.id]]); else missing.push(c.sol.name);
+  }
+  return {list:list.sort((x, y) => x[1] - y[1]), missing};
+}
+
+// ---------- Analytical Eco-Scale (Gałuszka et al., 2012) ----------
+const amountPoints = ml => ml < 10 ? 1 : ml <= 100 ? 2 : 3;
+const hazardPoints = id => GHS[id][0] * (GHS[id][1] === "Danger" ? 2 : 1);
+const wasteAmountPoints = ml => ml <= 0 ? 0 : ml < 1 ? 1 : ml <= 10 ? 3 : 5;
+// eco: {waste: key of WASTE, energy, occupational, other: penalty points}
+function ecoScale(rows, vol = 10, eco = {}){
+  const a = assess(rows);
+  const e = {rows:[], reagent:0, waste:0, energy:Math.trunc(eco.energy || 0), occupational:Math.trunc(eco.occupational || 0),
+    other:Math.trunc(eco.other || 0), total:0, score:100, label:""};
+  if (!a.total) return e;
+  for (const c of a.live){
+    const ml = c.f * vol, amount = amountPoints(ml), hazard = hazardPoints(c.sol.id);
+    e.rows.push({name:c.sol.name, ml, amount, hazard, pp:amount * hazard});
+  }
+  e.reagent = e.rows.reduce((s, r) => s + r.pp, 0);
+  e.waste = wasteAmountPoints(vol) + WASTE[eco.waste || "none"].pp;
+  e.total = e.reagent + e.waste + e.energy + e.occupational + e.other;
+  e.score = Math.max(0, 100 - e.total);
+  e.label = e.score > 75 ? "Excellent green analysis" : e.score > 50 ? "Acceptable green analysis" : "Inadequate green analysis";
+  return e;
+}
+
+// ---------- suggestions ----------
 function replaceSolvent(rows, from, to){
   const out = []; let moved = 0;
   for (const r of rows){ if (r.s === from) moved += Number(r.p) || 0; }
   let placed = false;
   for (const r of rows){
-    if (r.s === to){ out.push({s:to, p:r1((Number(r.p)||0) + moved)}); placed = true; }
+    if (r.s === to){ out.push({s:to, p:pyRound((Number(r.p) || 0) + moved, 1)}); placed = true; }
     else if (r.s !== from) out.push({s:r.s, p:r.p});
     else out.push(null);
   }
-  if (!placed){ const i = out.indexOf(null); out[i] = {s:to, p:r1(moved)}; }
+  if (!placed){ const i = out.indexOf(null); out[i] = {s:to, p:pyRound(moved, 1)}; }
   return out.filter(Boolean);
+}
+
+// How closely a replacement behaves like the solvent it replaces: {points 0 to 100 or null, text}.
+// A heuristic of this tool: polarity, selectivity group and strength on silica,
+// weighted 50 : 30 : 20 on silica and 60 : 40 on RP-18.
+function swapMatch(old, neu, plate){
+  if (old.mod || neu.mod) return {points:null, text:"Modifiers act through their acid or base strength, so no match figure is given."};
+  const silica = plate === "np";
+  const [wPol, wSel, wStr] = silica ? [50, 30, 20] : [60, 40, 0];
+  const notes = [];
+  let pol, sel, str = 0;
+  if (old.p == null || neu.p == null){ pol = 0.5; notes.push("polarity cannot be compared (no P′ value)"); }
+  else {
+    const d = neu.p - old.p;
+    pol = Math.max(0, 1 - Math.abs(d) / 2);
+    notes.push(`P′ ${pyFixed(neu.p, 1)} against ${pyFixed(old.p, 1)}` + (Math.abs(d) < 0.25 ? "" : d > 0 ? ", more polar" : ", less polar"));
+  }
+  const gOld = groupOf(old), gNew = groupOf(neu);
+  if (gOld === UNASSIGNED || gNew === UNASSIGNED){ sel = 1 / 3; notes.push("selectivity group not assigned"); }
+  else if (gOld === gNew){ sel = 1; notes.push(gOld === INERT ? "both inert diluents" : `same selectivity group (${gOld})`); }
+  else { sel = 0; notes.push(`different selectivity group (${gNew} against ${gOld}), so re-check the band order`); }
+  if (silica){
+    const eOld = E0[old.id], eNew = E0[neu.id];
+    if (eOld == null || eNew == null){ str = 0.5; notes.push("no silica ε° to compare"); }
+    else {
+      const d = eNew - eOld;
+      str = Math.max(0, 1 - Math.abs(d) / 0.3);
+      notes.push(`silica ε° ${pyFixed(eNew, 2)} against ${pyFixed(eOld, 2)}` + (Math.abs(d) < 0.05 ? "" : d > 0 ? ": stronger, so start with a smaller share" : ": weaker, so start with a larger share"));
+    }
+  }
+  return {points:pyRound(wPol * pol + wSel * sel + wStr * str), text:notes.join("; ")};
 }
 
 function swapsFor(rows, plate){
   const a = assess(rows, plate), out = [];
   for (const c of a.live){
     for (const [to, why] of (SWAP[c.sol.id] || [])){
-      const nr = replaceSolvent(rows, c.sol.id, to);
-      out.push({from:c.sol, to:SOL[to], why, before:a.score, after:assess(nr, plate).score, rows:nr});
+      const nr = replaceSolvent(rows, c.sol.id, to), m = swapMatch(c.sol, SOL[to], plate);
+      out.push({from:c.sol, to:SOL[to], why, before:a.score, after:assess(nr, plate).score, rows:nr, match:m.points, matchText:m.text});
     }
   }
   return out;
 }
 
+// Two-solvent green blends at the polarity of the mixture. For a weak solvent A and a strong
+// solvent B, the share x of B that reaches the target is (target − P′A) / (P′B − P′A).
 function blendsFor(rows, plate){
   const a = assess(rows, plate);
-  if (a.P == null) return {target:null, list:[]};
+  if (a.P == null) return {target:null, list:[], kept:[]};
   const mods = a.live.filter(c => c.sol.mod);
   const modF = mods.reduce((s, c) => s + c.f, 0);
   const cur = a.live.filter(c => !c.sol.mod).map(c => c.sol.id).sort().join("+");
@@ -499,12 +774,68 @@ function blendsFor(rows, plate){
     const x = (a.P - pw) / (ps - pw);
     if (!(x > 0.02 && x < 0.98)) continue;
     if ([w, s].sort().join("+") === cur) continue;
-    const nr = [{s:w, p:r1((1-x)*(1-modF)*100)}, {s, p:r1(x*(1-modF)*100)}, ...mods.map(c => ({s:c.sol.id, p:r1(c.f*100)}))];
+    const nr = [{s:w, p:pyRound((1-x)*(1-modF)*100, 1)}, {s, p:pyRound(x*(1-modF)*100, 1)}, ...mods.map(c => ({s:c.sol.id, p:pyRound(c.f*100, 1)}))];
     const b = assess(nr, plate);
-    list.push({rows:nr, score:b.score, verdict:b.verdict});
+    list.push({rows:nr, score:b.score, before:a.score, verdict:b.verdict, overlap:selectivityOverlap(rows, nr)});
   }
-  list.sort((m, n) => n.score - m.score);
-  return {target:a.P, list:list.slice(0, 5), before:a.score, keptMods:mods.map(c => c.sol.name)};
+  list.sort((m, n) => n.score - m.score || n.overlap - m.overlap);
+  return {target:a.P, list:list.slice(0, 5), kept:mods.map(c => c.sol.name)};
+}
+
+// Three-solvent green blends at the polarity of the mixture. Two solvents A and B keep a fixed
+// ratio (1:1, 2:1 or 1:2); the share t of the third follows from
+// t = (target − P′AB) / (P′C − P′AB). Per solvent set, the ratio that overlaps most with the
+// selectivity of the original mixture is kept.
+function ternaryFor(rows, plate){
+  const a = assess(rows, plate);
+  if (a.P == null) return [];
+  const mods = a.live.filter(c => c.sol.mod);
+  const baseShare = 1 - mods.reduce((s, c) => s + c.f, 0);
+  const cur = a.live.filter(c => !c.sol.mod).map(c => c.sol.id).sort().join("+");
+  const out = [];
+  for (const [[first, second], third] of TERNARY[plate]){
+    if ([first, second, third].sort().join("+") === cur) continue;
+    let best = null;
+    for (const [q1, q2] of TERNARY_RATIOS){
+      const pPair = (q1 * SOL[first].p + q2 * SOL[second].p) / (q1 + q2);
+      const t = (a.P - pPair) / (SOL[third].p - pPair);
+      const share = {[third]:t, [first]:(1 - t) * q1 / (q1 + q2), [second]:(1 - t) * q2 / (q1 + q2)};
+      if (!(Math.min(share[first], share[second], share[third]) >= 0.05)) continue;   // out of range, or a trace component
+      const order = plate === "np" ? [third, first, second] : [first, second, third];
+      const nr = [...order.map(k => ({s:k, p:pyRound(share[k] * baseShare * 100, 1)})), ...mods.map(c => ({s:c.sol.id, p:pyRound(c.f*100, 1)}))];
+      const b = assess(nr, plate);
+      const option = {rows:nr, score:b.score, before:a.score, verdict:b.verdict, overlap:selectivityOverlap(rows, nr)};
+      if (!best || option.overlap > best.overlap || (option.overlap === best.overlap && option.score > best.score)) best = option;
+    }
+    if (best) out.push(best);
+  }
+  return out.sort((m, n) => n.score - m.score || n.overlap - m.overlap);
+}
+
+function ratioText(rows){
+  return rows.map((r, i) => i ? lc(SOL[r.s].name) : SOL[r.s].name).join(" : ") + "  " + rows.map(r => fmt(r.p)).join(" : ");
+}
+
+// Every greener option of a mixture as one list: swaps, then two- and three-solvent blends.
+function allOptions(rows, plate){
+  const options = [];
+  for (const s of swapsFor(rows, plate)){
+    options.push({kind:"swap", type:"Swap one solvent", proposal:`${s.from.name}  →  ${s.to.name}`, before:s.before, after:s.after,
+      result:`${CLS[s.from.cls].label} to ${CLS[s.to.cls].label.toLowerCase()}`, match:s.match == null ? "-" : `${s.match} / 100`,
+      why:`${s.why}  Match: ${s.matchText}.`.split("..").join("."), rows:s.rows, rank:s.to.cls,
+      from:s.from, to:s.to, reason:s.why, points:s.match, matchText:s.matchText});
+  }
+  const b = blendsFor(rows, plate);
+  for (const [kind, type, items] of [["blend", "Same-polarity blend", b.list], ["ternary", "Three-solvent blend", ternaryFor(rows, plate)]]){
+    for (const x of items){
+      const profile = profileText(selectivityProfile(x.rows)), share = pyRound(x.overlap * 100);
+      let why = `${kind === "blend" ? "Two" : "Three"}-solvent green blend calculated to match P′ ${pyFixed(b.target, 1)}. Selectivity: ${profile}, which overlaps ${share}% with the original. Polarity matches strength only roughly, so confirm on a plate.`;
+      if (kind === "ternary") why += " Changing the ratio of the two stronger solvents adjusts selectivity at the same polarity.";
+      options.push({kind, type, proposal:ratioText(x.rows), before:x.before, after:x.score, result:x.verdict.label, match:`${share}% groups`,
+        why, rows:x.rows, rank:x.verdict.cls, verdict:x.verdict, profile, share});
+    }
+  }
+  return {options, target:b.target, kept:b.kept};
 }
 
 function startersFor(plate, pol, nat){
@@ -533,10 +864,314 @@ function startersFor(plate, pol, nat){
 }
 
 function mixName(rows){
-  const live = rows.filter(r => SOL[r.s] && Number(r.p) > 0);
+  const live = rows.filter(r => known(r.s) && Number(r.p) > 0);
   if (!live.length) return "";
   const names = live.map((r, i) => i ? lc(SOL[r.s].name) : SOL[r.s].name).join(" : ");
   return live.length > 1 ? `${names} (${live.map(r => fmt(Number(r.p))).join(" : ")}, v/v)` : names;
+}
+
+// ---------- methods: compare, save, reopen ----------
+// A method is {name, plate, volume, runs, rows}. The file format is the one the Python tool writes.
+const METHODS_FORMAT = "green-hptlc-methods";
+function makeMethod(name, rows, plate = "np", volume = 10, runs = 0){
+  const clean = rows.map(r => ({s:r.s, p:Number(r.p)}));
+  return {name:name || mixName(clean), plate, volume:Number(volume), runs:Math.trunc(Number(runs) || 0), rows:clean};
+}
+function methodsToJson(methods){
+  return JSON.stringify({format:METHODS_FORMAT, version:1, methods:methods.map(m => ({name:m.name, plate:m.plate, volume:m.volume,
+    runs:m.runs, mixture:m.rows.map(r => ({solvent:r.s, parts:r.p}))}))}, null, 2);
+}
+function methodsFromJson(text){
+  let data;
+  try { data = JSON.parse(text); } catch (err) { throw new Error("Not a methods file: " + err.message); }
+  if (!data || typeof data !== "object" || Array.isArray(data) || data.format !== METHODS_FORMAT) throw new Error("Not a methods file saved by this tool.");
+  const out = [];
+  for (const item of Array.isArray(data.methods) ? data.methods : []){
+    if (!item || typeof item !== "object") throw new Error("Not a methods file saved by this tool.");
+    const rows = [];
+    for (const comp of Array.isArray(item.mixture) ? item.mixture : []){
+      if (!comp || !known(comp.solvent)) throw new Error(`Unknown solvent '${comp ? comp.solvent : comp}' in the methods file.`);
+      const parts = typeof comp.parts === "number" ? comp.parts : NaN;
+      if (!Number.isFinite(parts) || parts < 0) throw new Error(`The amount of ${comp.solvent} in the methods file is not a number.`);
+      rows.push({s:comp.solvent, p:parts});
+    }
+    const plate = item.plate === undefined ? "np" : item.plate;
+    if (plate !== "np" && plate !== "rp") throw new Error(`Unknown plate '${plate}' in the methods file.`);
+    const volume = item.volume === undefined ? 10 : item.volume, runs = item.runs === undefined ? 0 : item.runs;
+    if (typeof volume !== "number" || !Number.isFinite(volume) || volume <= 0) throw new Error("A volume in the methods file is not a number above 0.");
+    if (typeof runs !== "number" || !Number.isFinite(runs) || runs < 0) throw new Error("A number of runs in the methods file is not valid.");
+    out.push(makeMethod(typeof item.name === "string" ? item.name : "", rows, plate, volume, runs));
+  }
+  return out;
+}
+
+function comparisonRows(methods, eco){
+  return methods.map(m => {
+    const a = assess(m.rows, m.plate), e = ecoScale(m.rows, m.volume, eco);
+    return {name:m.name, mixture:mixName(m.rows), plate:m.plate, verdict:a.verdict ? a.verdict.label : "", rank:a.verdict ? a.verdict.cls : "unr",
+      score:a.score, eco:e.score, P:a.P, hazardous:a.frac.haz + a.frac.hh, selectivity:profileText(selectivityProfile(m.rows))};
+  });
+}
+// Index of the row with the highest green score (Eco-Scale decides a tie), or -1.
+function bestRow(rows){
+  let best = -1;
+  rows.forEach((r, i) => {
+    if (r.score == null) return;
+    if (best < 0 || r.score > rows[best].score || (r.score === rows[best].score && r.eco > rows[best].eco)) best = i;
+  });
+  return best;
+}
+
+// ---------- reports ----------
+function compositionText(a){
+  return RANKS.filter(k => a.frac[k] > 0).map(k => `${pyRound(a.frac[k]*100)}% ${CLS[k].label.toLowerCase()}`).join(", ");
+}
+function ecoScaleLines(e, vol, waste){
+  const out = [padR("Reagent", 26) + padL("mL", 8) + padL("Amount", 9) + padL("Hazard", 9) + padL("PP", 7)];
+  for (const r of e.rows) out.push(padR(r.name, 26) + padL(pyFixed(r.ml, 2), 8) + padL(r.amount, 9) + padL(r.hazard, 9) + padL(r.pp, 7));
+  const wasteLine = `Waste: ${fmt(vol)} mL, ${WASTE[waste].label.toLowerCase()}`;
+  for (const [label, pp] of [[wasteLine, e.waste], ["Energy", e.energy], ["Occupational hazard", e.occupational],
+    ["Other reagents (entered)", e.other], ["Total penalty points", e.total]]) out.push(padR(label, 52) + padL(pp, 7));
+  out.push(`Eco-Scale = 100 - ${e.total} = ${e.score}   ${e.label}`);
+  return out;
+}
+
+// Plain-text report of one mobile phase, for a lab notebook or thesis appendix.
+function formatReport(rows, plate = "np", vol = 10, runs = 0, eco = {}){
+  const a = assess(rows, plate);
+  if (!a.total) return "No mobile phase entered yet.";
+  const e = ecoScale(rows, vol, eco), line = "-".repeat(72);
+  const out = ["GREEN MOBILE PHASE REPORT (HPTLC)", line,
+    `Mobile phase : ${mixName(rows)}`,
+    `Plate        : ${PLATES[plate]}`,
+    `Verdict      : ${a.verdict.label}. ${a.verdict.text}`,
+    `Green score  : ${a.score} / 100`,
+    `Composition  : ${compositionText(a)}`];
+  if (a.she) out.push(`CHEM21 means : safety ${pyFixed(a.she.s, 1)}, health ${pyFixed(a.she.h, 1)}, environment ${pyFixed(a.she.e, 1)}  (1 best, 10 worst)`);
+  if (a.P != null) out.push(`Polarity P′  : ${pyFixed(a.P, 1)}` + (a.pOut.length ? ` (without ${lc(a.pOut.join(", "))})` : ""));
+  const profile = selectivityProfile(rows);
+  if (profile.size) out.push(`Selectivity  : ${profileText(profile)}`);
+  if (plate === "np"){
+    const st = silicaStrengths(a);
+    if (st.list.length) out.push(`Silica e0    : ${st.list.map(([o, e0]) => `${lc(o.name)} ${pyFixed(e0, 2)}`).join(", ")}` + (st.missing.length ? `  (no value: ${st.missing.map(lc).join(", ")})` : ""));
+  }
+  out.push(`Eco-Scale    : ${e.score} / 100 for the mobile phase and its waste  (${e.label.toLowerCase()})`);
+
+  out.push("", padR("Component", 26) + padR("CHEM21 ranking", 18) + padL("S", 3) + padL("H", 3) + padL("E", 3) + padL("P", 6) + padL("% v/v", 8) + padL("mL", 8), line);
+  for (const c of a.live){
+    const o = c.sol, she = [o.s, o.h, o.e].map(x => x == null ? "-" : x);
+    out.push(padR(o.name, 26) + padR(CLS[o.cls].label, 18) + padL(she[0], 3) + padL(she[1], 3) + padL(she[2], 3) +
+      padL(o.p == null ? "-" : pyFixed(o.p, 1), 6) + padL(pyFixed(c.f * 100, 1), 8) + padL(pyFixed(c.f * vol, 2), 8));
+  }
+  out.push(padR("Total", 26) + padR("", 18) + padL("", 15) + padL("100.0", 8) + padL(pyFixed(vol, 2), 8));
+
+  out.push("", "Flags");
+  for (const f of a.flags) out.push(f.cls === "hh" || f.cls === "haz" ? `  [${CLS[f.cls].label}] ${f.text}` : `  - ${f.text}`);
+
+  out.push("", "Analytical Eco-Scale (mobile phase and its waste)", line, ...ecoScaleLines(e, vol, eco.waste || "none"));
+
+  if (runs > 0){
+    out.push("", `Solvent use at ${runs} runs per year, ${fmt(vol)} mL per run`);
+    for (const k of RANKS) if (a.frac[k] > 0) out.push("  " + padR(CLS[k].label, 18) + padL(pyFixed(a.frac[k] * vol * runs / 1000, 2), 8) + " L");
+  }
+
+  out.push("", "Method: rankings and S/H/E scores from the CHEM21 guide (Prat et al.,",
+    "Green Chem. 2016, 18, 288). Green score = volume-weighted points",
+    "(recommended 100, problematic 50, hazardous 15, highly hazardous 0);",
+    "a screening index of this tool, not a published metric. P' = volume-",
+    "weighted Snyder polarity index of the base solvents. Eco-Scale after",
+    "Galuszka et al., TrAC 2012, 37, 61: reagent PP = amount points x hazard",
+    "points (GHS pictograms x 1 for Warning, x 2 for Danger). It covers the",
+    "mobile phase and its waste only; add sample preparation and",
+    "derivatisation for a whole-method score. Confirm on a plate.");
+  return plain(out.join("\n"));
+}
+
+// Side-by-side table of several mobile phases.
+function comparisonText(methods, eco){
+  const rows = comparisonRows(methods, eco).filter(r => r.score != null);
+  if (!rows.length) return "No mobile phases to compare yet.";
+  const line = "-".repeat(72);
+  const out = ["COMPARISON OF MOBILE PHASES (HPTLC)", line,
+    padR("#", 4) + padR("Verdict", 20) + padL("Green score", 12) + padL("Eco-Scale", 11) + padL("P", 7) + padL("Hazardous", 12), line];
+  rows.forEach((r, i) => out.push(padR(i + 1, 4) + padR(r.verdict, 20) + padL(r.score, 12) + padL(r.eco, 11) +
+    padL(r.P == null ? "-" : pyFixed(r.P, 1), 7) + padL(pyRound(r.hazardous * 100), 11) + "%"));
+  out.push("");
+  rows.forEach((r, i) => {
+    out.push(`${i + 1}. ${r.name === r.mixture ? "" : r.name + ": "}${r.mixture}  [${r.plate === "np" ? "silica" : "RP-18"}]`);
+    out.push(`   Selectivity: ${r.selectivity}`);
+  });
+  const best = bestRow(rows);
+  out.push("", `Highest green score: no. ${best + 1} (${rows[best].score} / 100, Eco-Scale ${rows[best].eco}).`,
+    "Green score and Eco-Scale can disagree: the Eco-Scale counts hazard",
+    "pictograms, so it does not tell a suspected carcinogen from a flammable",
+    "liquid. Read the verdict and the flags before choosing.");
+  return out.join("\n");
+}
+
+// The greener options of one mixture as text.
+function optionsText(rows, plate = "np"){
+  const {options, target} = allOptions(rows, plate);
+  if (!options.length) return "Greener options\n  None found. Keep any problematic share as low as the separation allows.";
+  const out = ["Greener options" + (target != null ? ` (blends target P' ${pyFixed(target, 1)})` : "")];
+  for (const o of options){
+    out.push(`  [${o.type}] ${plain(o.proposal)}`);
+    out.push(`      green score ${o.before} -> ${o.after}, ${o.result.toLowerCase()}, match ${o.match}`);
+    out.push(...wrap(plain(o.why), 78, "      ", "      "));
+  }
+  return out.join("\n");
+}
+
+// Comparison (when there are several methods), then each method in full.
+function fullTextReport(methods, eco){
+  const parts = methods.length > 1 ? [comparisonText(methods, eco)] : [];
+  for (const m of methods) parts.push(formatReport(m.rows, m.plate, m.volume, m.runs, eco), optionsText(m.rows, m.plate));
+  return methods.length > 1 ? parts.join("\n\n" + "=".repeat(72) + "\n\n") : parts.join("\n\n");
+}
+
+const REPORT_STYLE = `
+body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#14221c;background:#fafbf9;
+     max-width:60rem;margin:2rem auto;padding:0 1.25rem;line-height:1.5}
+h1{font-size:1.6rem;margin:0 0 .25rem} h2{font-size:1.2rem;margin:2.25rem 0 .5rem;border-top:1px solid #cdd6cf;padding-top:1rem}
+h3{font-size:1rem;margin:1.25rem 0 .4rem} p.meta,td.note,.small{color:#55665d;font-size:.9rem}
+table{border-collapse:collapse;width:100%;margin:.4rem 0 .8rem;font-size:.93rem}
+th,td{text-align:left;padding:.35rem .6rem;border-bottom:1px solid #cdd6cf;vertical-align:top}
+th{font-weight:600;background:#edf0ec} td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+.pill{display:inline-block;color:#fff;font-weight:600;padding:.1rem .6rem;border-radius:1rem;font-size:.9rem}
+.big{font-size:2.2rem;font-weight:700;line-height:1} .cards{display:flex;gap:2rem;flex-wrap:wrap;margin:.8rem 0}
+ul{padding-left:1.2rem;margin:.3rem 0} li{margin:.25rem 0}
+@media print{body{background:#fff;margin:0} h2{break-before:auto} table{break-inside:avoid}}
+`;
+
+// The full report as one self-contained HTML page.
+function reportHtml(methods, eco = {}, date = new Date()){
+  const waste = eco.waste || "none";
+  const table = (heads, rows, numeric = []) => {
+    const cell = (tag, c, i) => `<${tag}${numeric.includes(i) ? " class=num" : ""}>${c}</${tag}>`;
+    return `<table><thead><tr>${heads.map((h, i) => cell("th", esc(h), i)).join("")}</tr></thead><tbody>` +
+      rows.map(r => "<tr>" + r.map((c, i) => cell("td", c, i)).join("") + "</tr>").join("") + "</tbody></table>";
+  };
+  const pill = (cls, label) => `<span class="pill" style="background:${CLS[cls].colour}">${esc(label)}</span>`;
+  const day = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  const out = ["<!DOCTYPE html>", '<html lang="en"><head><meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    "<title>Green mobile phase report (HPTLC)</title>", `<style>${REPORT_STYLE}</style></head><body>`,
+    "<h1>Green mobile phase report (HPTLC)</h1>",
+    `<p class="meta">Written on ${day} by the green mobile phase selector, version ${VERSION}.</p>`];
+
+  const live = methods.filter(m => assess(m.rows, m.plate).total);
+  if (!live.length) out.push("<p>No mobile phase entered yet.</p>");
+  if (live.length > 1){
+    out.push("<h2>Comparison</h2>");
+    out.push(table(["#", "Mobile phase", "Plate", "Verdict", "Green score", "Eco-Scale", "P′", "Hazardous"],
+      comparisonRows(live, eco).map((r, i) => [i + 1, esc(r.mixture), r.plate === "np" ? "Silica" : "RP-18", pill(r.rank, r.verdict),
+        r.score, r.eco, r.P == null ? "-" : pyFixed(r.P, 1), `${pyRound(r.hazardous * 100)}%`]), [0, 4, 5, 6, 7]));
+    out.push('<p class="small">Green score and Eco-Scale can disagree: the Eco-Scale counts hazard pictograms, ' +
+      "so it does not tell a suspected carcinogen from a flammable liquid. Read the verdict and the flags before choosing.</p>");
+  }
+
+  live.forEach((m, index) => {
+    const a = assess(m.rows, m.plate), e = ecoScale(m.rows, m.volume, eco);
+    out.push(`<h2>${live.length > 1 ? index + 1 + ". " : ""}${esc(mixName(m.rows))}</h2>`);
+    out.push(`<p>${pill(a.verdict.cls, a.verdict.label)} ${esc(a.verdict.text)} <span class="small">Plate: ${esc(PLATES[m.plate])}.</span></p>`);
+    out.push('<div class="cards">' +
+      `<div><div class="big" style="color:${CLS[a.verdict.cls].colour}">${a.score}</div><div class="small">green score out of 100</div></div>` +
+      `<div><div class="big">${e.score}</div><div class="small">Analytical Eco-Scale, mobile phase and waste<br>${esc(e.label)}</div></div>` +
+      (a.P != null ? `<div><div class="big">${pyFixed(a.P, 1)}</div><div class="small">polarity P′</div></div>` : "") + "</div>");
+    const facts = [`Composition: ${esc(compositionText(a))}.`];
+    if (a.she) facts.push(`CHEM21 means: safety ${pyFixed(a.she.s, 1)}, health ${pyFixed(a.she.h, 1)}, environment ${pyFixed(a.she.e, 1)} (1 best, 10 worst).`);
+    const profile = selectivityProfile(m.rows);
+    if (profile.size) facts.push(`Selectivity: ${esc(profileText(profile))}.`);
+    const st = silicaStrengths(a);
+    if (m.plate === "np" && st.list.length) facts.push("Strength on silica (ε°): " + esc(st.list.map(([o, e0]) => `${lc(o.name)} ${pyFixed(e0, 2)}`).join(", ")) +
+      (st.missing.length ? esc(`; no value for ${st.missing.map(lc).join(", ")}`) : "") + ".");
+    out.push("<ul>" + facts.map(f => `<li>${f}</li>`).join("") + "</ul>");
+
+    out.push("<h3>Components</h3>");
+    out.push(table(["Solvent", "CHEM21 ranking", "S", "H", "E", "P′", "Group", "% v/v", "mL"],
+      a.live.map(c => [esc(c.sol.name), pill(c.sol.cls, CLS[c.sol.cls].label), ...[c.sol.s, c.sol.h, c.sol.e].map(x => x == null ? "-" : x),
+        c.sol.p == null ? "-" : pyFixed(c.sol.p, 1), esc(groupOf(c.sol)), pyFixed(c.f * 100, 1), pyFixed(c.f * m.volume, 2)]), [2, 3, 4, 5, 7, 8]));
+
+    out.push("<h3>Flags</h3><ul>" + a.flags.map(f => `<li>${f.cls === "hh" || f.cls === "haz" ? pill(f.cls, CLS[f.cls].label) + " " : ""}${esc(f.text)}</li>`).join("") + "</ul>");
+
+    out.push("<h3>Analytical Eco-Scale (mobile phase and its waste)</h3>");
+    out.push(table(["Reagent", "mL", "Amount points", "Hazard points", "Penalty points"], [
+      ...e.rows.map(r => [esc(r.name), pyFixed(r.ml, 2), r.amount, r.hazard, r.pp]),
+      [esc(`Waste: ${fmt(m.volume)} mL, ${WASTE[waste].label.toLowerCase()}`), "", "", "", e.waste],
+      ["Energy", "", "", "", e.energy], ["Occupational hazard", "", "", "", e.occupational], ["Other reagents (entered)", "", "", "", e.other],
+      ["<strong>Total penalty points</strong>", "", "", "", `<strong>${e.total}</strong>`]], [1, 2, 3, 4]));
+    out.push(`<p>Eco-Scale = 100 − ${e.total} = <strong>${e.score}</strong>. ${esc(e.label)}.</p>`);
+
+    if (m.runs > 0){
+      out.push(`<h3>Solvent use at ${m.runs} runs per year, ${fmt(m.volume)} mL per run</h3>`);
+      out.push(table(["CHEM21 ranking", "Litres per year"],
+        RANKS.filter(k => a.frac[k] > 0).map(k => [CLS[k].label, pyFixed(a.frac[k] * m.volume * m.runs / 1000, 2)]), [1]));
+    }
+
+    const {options} = allOptions(m.rows, m.plate);
+    out.push("<h3>Greener options</h3>");
+    if (options.length) out.push(table(["Type", "Proposal", "Green score", "Result", "Match", "Reasoning"],
+      options.map(o => [esc(o.type), esc(o.proposal), `${o.before} → ${o.after}`, esc(o.result), esc(o.match), `<span class="small">${esc(o.why)}</span>`])));
+    else out.push("<p>None found. Keep any problematic share as low as the separation allows.</p>");
+  });
+
+  out.push("<h2>Method and limits</h2>");
+  out.push('<p class="small">Rankings and safety, health and environment scores come from the CHEM21 solvent guide ' +
+    "(Prat et al., Green Chem. 2016, 18, 288). The green score is the volume-weighted sum of points " +
+    "(recommended 100, problematic 50, hazardous 15, highly hazardous 0); it is a screening index of this " +
+    "tool, not a published metric. P′ is the volume-weighted Snyder polarity index of the base solvents. " +
+    "The Analytical Eco-Scale follows Gałuszka et al. (TrAC 2012, 37, 61): reagent penalty points are " +
+    "amount points times hazard points, where hazard points are the number of GHS pictograms, doubled for " +
+    "the signal word Danger. The figure covers the mobile phase and its waste only; add sample preparation " +
+    "and derivatisation for a whole-method score. Match figures are heuristics of this tool. Every " +
+    "suggestion has to be confirmed on a real plate.</p>");
+  out.push("</body></html>");
+  return out.join("\n");
+}
+
+// Plain text as a PDF file (A4, fixed-width type), written directly with no library.
+// A PDF is a list of numbered objects, then a table saying where each one starts.
+function textToPdf(text, title = "Green mobile phase report (HPTLC)"){
+  const width = 595, height = 842, margin = 50, size = 9, leading = 11.5;
+  const columns = Math.floor((width - 2 * margin) / (size * 0.6));     // Courier: every character is 0.6 em wide
+  const perPage = Math.floor((height - 2 * margin) / leading);
+  const lines = [];
+  for (const raw of plain(text).split("\n")){
+    const wrapped = wrap(raw, columns, "", " ".repeat(raw.match(/^ */)[0].length + 2));
+    lines.push(...(wrapped.length ? wrapped : [""]));
+  }
+  const pages = [];
+  for (let i = 0; i < lines.length; i += perPage) pages.push(lines.slice(i, i + perPage));
+  if (!pages.length) pages.push([""]);
+  const pdfString = s => s.replace(/[^\x00-\xff]/g, "?").replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
+
+  const objects = new Map([[1, "<< /Type /Catalog /Pages 2 0 R >>"],
+    [3, "<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>"]]);
+  const kids = [];
+  pages.forEach((page, n) => {
+    const pageId = 4 + 2 * n, contentId = 5 + 2 * n;
+    kids.push(`${pageId} 0 R`);
+    const stream = [`BT /F1 ${size} Tf ${leading} TL ${margin} ${height - margin - size} Td`,
+      ...page.map(l => `(${pdfString(l)}) Tj T*`),
+      `ET BT /F1 7 Tf ${margin} 28 Td (Page ${n + 1} of ${pages.length}) Tj ET`].join("\n");
+    objects.set(pageId, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${width} ${height}] /Resources << /Font << /F1 3 0 R >> >> /Contents ${contentId} 0 R >>`);
+    objects.set(contentId, `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
+  });
+  objects.set(2, `<< /Type /Pages /Kids [${kids.join(" ")}] /Count ${pages.length} >>`);
+  const infoId = Math.max(...objects.keys()) + 1;
+  objects.set(infoId, `<< /Title (${pdfString(title)}) /Producer (green_hptlc_selector ${VERSION}) >>`);
+
+  let data = "%PDF-1.4\n";
+  const offsets = {};
+  for (const number of [...objects.keys()].sort((x, y) => x - y)){
+    offsets[number] = data.length;
+    data += `${number} 0 obj\n${objects.get(number)}\nendobj\n`;
+  }
+  const xref = data.length;
+  data += `xref\n0 ${infoId + 1}\n0000000000 65535 f \n`;
+  for (let number = 1; number <= infoId; number++) data += String(offsets[number]).padStart(10, "0") + " 00000 n \n";
+  data += `trailer\n<< /Size ${infoId + 1} /Root 1 0 R /Info ${infoId} 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return {bytes:Uint8Array.from(data, ch => ch.charCodeAt(0)), pages:pages.length};
 }
 
 // spread label positions so they keep a minimum gap; ds must be ascending
@@ -559,12 +1194,14 @@ function spread(ds, gap, lo, hi){
   }
   return out;
 }
+
 // ---------- DOM ----------
 const $ = id => document.getElementById(id);
-let state, hist = [], OPT = {swaps:[], blends:[], starters:[]}, lastA = null;
+let state, hist = [], OPT = {list:[], starters:[]}, lastA = null, cmpMsg = "";
 
 function defaults(){
-  return {n:3, plate:"np", vol:10, pol:"mid", nat:"neutral", filter:"all",
+  return {n:3, plate:"np", vol:10, runs:0, pol:"mid", nat:"neutral", filter:"all",
+    eco:{waste:"none", energy:0, occupational:0, other:0}, methods:[],
     rows:[{k:1,s:"toluene",p:5},{k:2,s:"etoac",p:4},{k:3,s:"formic",p:1}]};
 }
 function setRows(list){
@@ -576,6 +1213,18 @@ function setRows(list){
 function snapshotOnly(){
   hist.push({rows:JSON.parse(JSON.stringify(state.rows)), plate:state.plate});
   if (hist.length > 30) hist.shift();
+}
+const wholeNumber = (text, max) => Math.min(max, Math.max(0, Math.trunc(Number(text) || 0)));
+function currentMethod(name = ""){
+  return makeMethod(name, state.rows.filter(r => Number(r.p) > 0), state.plate, state.vol, state.runs);
+}
+function syncInputs(){
+  $("vol").value = state.vol;
+  $("runs").value = state.runs || "";
+  $("eco-waste").value = state.eco.waste;
+  $("eco-energy").value = state.eco.energy;
+  $("eco-occ").value = state.eco.occupational;
+  $("eco-other").value = state.eco.other || "";
 }
 
 function optionsHtml(sel){
@@ -602,25 +1251,32 @@ function update(){
     const row = document.querySelector(`.row[data-k="${r.k}"]`);
     if (!row) continue;
     row.className = "row c-" + SOL[r.s].cls;
-    $("pct-" + r.k).textContent = total ? Math.round(f*100) + "%" : "";
+    $("pct-" + r.k).textContent = total ? pyRound(f*100) + "%" : "";
     $("ml-" + r.k).textContent = total ? (f*state.vol).toFixed(dp) + " mL" : "";
   }
   $("add").disabled = state.rows.length >= MAXROWS;
   $("rowhint").textContent = state.rows.length >= MAXROWS ? `Up to ${MAXROWS} components.` : "Parts are by volume; any scale works (5 : 4 : 1 or 50 : 40 : 10).";
   $("undo").disabled = !hist.length;
   $("plate-" + state.plate).checked = true;
-  renderVerdict(a); renderPlate(a); renderOptions(a); renderStarters(); renderAdvice(); renderSummary(a);
+  renderVerdict(a); renderPlate(a); renderOptions(a); renderEco(a); renderStarters(); renderAdvice(); renderCompare(); renderReport(a);
 }
 
 const sheCls = v => v < 3.5 ? "rec" : v < 6.5 ? "prob" : "hh";
+const ecoCls = v => v > 75 ? "rec" : v > 50 ? "prob" : "hh";
 function renderVerdict(a){
   const el = $("verdict");
   if (!a.total){
     el.innerHTML = `<div class="vhead"><p class="mixname">No solvent volumes yet</p><p class="muted">Give at least one solvent a number of parts, or load an example on the left.</p></div>`;
     return;
   }
-  const seg = ["rec","prob","unr","haz","hh"].filter(k => a.frac[k] > 0);
+  const seg = RANKS.filter(k => a.frac[k] > 0);
+  const e = ecoScale(state.rows, state.vol, state.eco);
   const m = (k, v, note) => `<div class="meter c-${sheCls(v)}"><span class="k">${k}</span><span class="v">${v.toFixed(1)} <small>of 10</small></span><span class="t"><i style="width:${v*10}%"></i></span><span class="n">${note}</span></div>`;
+  const facts = [["Selectivity", profileText(selectivityProfile(state.rows))]];
+  if (state.plate === "np"){
+    const st = silicaStrengths(a);
+    if (st.list.length) facts.push(['Strength on silica, <span class="keep">ε°</span>', st.list.map(([o, e0]) => `${lc(o.name)} ${pyFixed(e0, 2)}`).join(", ") + (st.missing.length ? ` <span class="muted">(no value: ${st.missing.map(lc).join(", ")})</span>` : "")]);
+  }
   el.innerHTML = `
     <div class="vhead">
       <span><span class="pill c-${a.verdict.cls}">${a.verdict.label}</span></span>
@@ -631,19 +1287,21 @@ function renderVerdict(a){
       <div class="score num">${a.score}<small> / 100 green score</small></div>
       <div class="scoreside">
         <div class="bar" role="img" aria-label="Share of volume by CHEM21 ranking">${seg.map(k => `<i class="c-${k}" style="width:${a.frac[k]*100}%"></i>`).join("")}</div>
-        <div class="legend">${seg.map(k => `<span class="c-${k}"><b>${Math.round(a.frac[k]*100)}%</b> ${CLS[k].label.toLowerCase()}</span>`).join("")}</div>
+        <div class="legend">${seg.map(k => `<span class="c-${k}"><b>${pyRound(a.frac[k]*100)}%</b> ${CLS[k].label.toLowerCase()}</span>`).join("")}</div>
       </div>
     </div>
     <div class="meters">
+      <div class="meter c-${ecoCls(e.score)}"><span class="k">Eco-Scale</span><span class="v">${e.score} <small>of 100</small></span><span class="t"><i style="width:${e.score}%"></i></span><span class="n">${e.label.toLowerCase().replace(" green analysis", "")}; higher is better</span></div>
       ${a.she ? m("Safety", a.she.s, "flammability, peroxides") + m("Health", a.she.h, "toxicity to you") + m("Environment", a.she.e, "aquatic toxicity, volatility") : ""}
       <div class="meter"><span class="k">Polarity P′</span><span class="v">${a.P == null ? "n/a" : a.P.toFixed(1)}</span><span class="t"><i style="width:${a.P == null ? 0 : a.P/10.2*100}%;background:var(--accent)"></i></span><span class="n">${a.P == null ? "no base solvent with a Snyder value" : a.pOut.length ? "without " + lc(a.pOut.join(", ")) : "all components"}</span></div>
     </div>
+    ${facts[0][1] ? `<dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>` : ""}
     <ul class="flags">${a.flags.map(f => `<li class="c-${f.cls}">${f.text}</li>`).join("")}</ul>`;
 }
 
 function renderPlate(a){
-  const wrap = $("plate");
-  const W = Math.max(280, Math.floor(wrap.clientWidth || 480)), H = 450;
+  const wrapEl = $("plate");
+  const W = Math.max(280, Math.floor(wrapEl.clientWidth || 480)), H = 450;
   const L = 28, R = 14, T = 32, B = 14, plotH = H - T - B, tw = (W - L - R) / 4;
   const y = p => T + (1 - p/10.6) * plotH;
   const tracks = ["rec","prob","haz","hh"];
@@ -670,40 +1328,67 @@ function renderPlate(a){
     const my = y(a.P);
     s += `<line class="pl-mix" x1="${L}" x2="${W-R}" y1="${my}" y2="${my}"/><path class="pl-mixtri" d="M${W-R+1} ${my} l10 -5.5 v11 z"/>`;
   }
-  wrap.innerHTML = s + "</svg>";
+  wrapEl.innerHTML = s + "</svg>";
 }
 
-function ratioText(rows){
-  return rows.map((r, i) => i ? lc(SOL[r.s].name) : SOL[r.s].name).join(" : ") + " " + rows.map(r => fmt(r.p)).join(" : ");
-}
 function deltaHtml(before, after){
   if (after > before) return `<span class="delta">Score ${before} → <b>${after}</b></span>`;
   if (after === before) return `<span class="delta">Score stays ${after}</span>`;
   return `<span class="delta">Score ${before} → ${after}</span>`;
 }
 function renderOptions(a){
-  OPT.swaps = a.total ? swapsFor(state.rows, state.plate) : [];
-  $("swaps").innerHTML = OPT.swaps.length ? OPT.swaps.map((o, i) => `
+  const all = a.total ? allOptions(state.rows, state.plate) : {options:[], target:null, kept:[]};
+  OPT.list = all.options;
+  const of = kind => all.options.map((o, i) => [o, i]).filter(([o]) => o.kind === kind);
+  const swaps = of("swap"), blends = of("blend"), ternary = of("ternary");
+  $("swaps").innerHTML = swaps.length ? swaps.map(([o, i]) => `
     <li>
       <div>
         <div class="t">${o.from.name}<span class="arrow">→</span>${o.to.name}</div>
-        <div class="meta"><span class="pill c-${o.from.cls}">${CLS[o.from.cls].label}</span><span>to</span><span class="pill c-${o.to.cls}">${CLS[o.to.cls].label}</span>${deltaHtml(o.before, o.after)}</div>
-        <p>${o.why}</p>
+        <div class="meta"><span class="pill c-${o.from.cls}">${CLS[o.from.cls].label}</span><span>to</span><span class="pill c-${o.to.cls}">${CLS[o.to.cls].label}</span>${deltaHtml(o.before, o.after)}${o.points == null ? "" : `<span class="delta plain">Match <b>${o.points}</b> / 100</span>`}</div>
+        <p>${o.reason}</p>
+        <p class="small">${o.points == null ? o.matchText : "Match: " + o.matchText + "."}</p>
       </div>
-      <button class="btn ghost sm" type="button" data-swap="${i}">Apply swap</button>
+      <button class="btn ghost sm" type="button" data-opt="${i}">Apply swap</button>
     </li>`).join("") : `<li class="empty">${a.total ? "No single-solvent swap would make this mixture greener. Keep any problematic share as low as the separation allows." : "Add a solvent to see swaps."}</li>`;
 
-  const b = a.total ? blendsFor(state.rows, state.plate) : {target:null, list:[]};
-  OPT.blends = b.list;
-  $("blendnote").textContent = b.target == null ? "" : `Target P′ ${b.target.toFixed(1)}` + (b.keptMods.length ? `, ${lc(b.keptMods.join(" and "))} kept` : "");
-  $("blends").innerHTML = b.list.length ? b.list.map((o, i) => `
+  const target = all.target == null ? "" : all.target.toFixed(1);
+  $("blendnote").textContent = all.target == null ? "" : `Target P′ ${target}` + (all.kept.length ? `, ${lc(all.kept.join(" and "))} kept` : "");
+  const blendHtml = list => list.map(([o, i]) => `
     <li>
       <div>
         <div class="t num">${ratioText(o.rows)}</div>
-        <div class="meta"><span class="pill c-${o.verdict.cls}">${o.verdict.label}</span>${deltaHtml(b.before, o.score)}</div>
+        <div class="meta"><span class="pill c-${o.verdict.cls}">${o.verdict.label}</span>${deltaHtml(o.before, o.after)}<span class="delta plain"><b>${o.share}%</b> of groups in common</span></div>
+        <p class="small">Selectivity: ${o.profile}.</p>
       </div>
-      <button class="btn ghost sm" type="button" data-blend="${i}">Use this blend</button>
-    </li>`).join("") : `<li class="empty">${b.target == null ? "Needs at least one base solvent with a Snyder value." : state.plate === "rp" ? `No water-based green blend reaches P′ ${b.target.toFixed(1)}. Reversed-phase blends here span ethanol, acetone or isopropanol with water.` : `No other two-solvent green blend reaches P′ ${b.target.toFixed(1)}.`}</li>`;
+      <button class="btn ghost sm" type="button" data-opt="${i}">Use this blend</button>
+    </li>`).join("");
+  const none = text => `<li class="empty">${text}</li>`;
+  $("blends").innerHTML = blends.length ? blendHtml(blends) : none(all.target == null ? "Needs at least one base solvent with a Snyder value." : state.plate === "rp" ? `No water-based green blend reaches P′ ${target}. Reversed-phase blends here span ethanol, acetone or isopropanol with water.` : `No other two-solvent green blend reaches P′ ${target}.`);
+  $("ternary").innerHTML = ternary.length ? blendHtml(ternary) : none(all.target == null ? "Needs at least one base solvent with a Snyder value." : `No three-solvent green blend reaches P′ ${target} with at least 5% of each solvent.`);
+}
+
+function renderEco(a){
+  const el = $("eco");
+  if (!a.total){ el.innerHTML = `<p class="empty">Add a solvent to see the Eco-Scale.</p>`; return; }
+  const e = ecoScale(state.rows, state.vol, state.eco);
+  const extra = [[`Waste: ${fmt(state.vol)} mL, ${WASTE[state.eco.waste].label.toLowerCase()}`, e.waste], ["Energy", e.energy], ["Occupational hazard", e.occupational], ["Other reagents (entered)", e.other]];
+  el.innerHTML = `
+    <div class="scoreline c-${ecoCls(e.score)}">
+      <div class="score md num">${e.score}<small> / 100 Eco-Scale</small></div>
+      <div class="scoreside"><p><strong>${e.label}</strong></p><p class="small muted">100 − ${e.total} penalty points. Above 75 is excellent, above 50 acceptable.</p></div>
+    </div>
+    <div class="tablewrap">
+      <table class="tight">
+        <thead><tr><th>Reagent</th><th class="n">mL</th><th class="n">Amount</th><th class="n">Hazard</th><th class="n">Points</th></tr></thead>
+        <tbody>
+          ${e.rows.map(r => `<tr><td>${r.name}</td><td class="n">${pyFixed(r.ml, 2)}</td><td class="n">${r.amount}</td><td class="n">${r.hazard}</td><td class="n">${r.pp}</td></tr>`).join("")}
+          ${extra.map(([k, v]) => `<tr><td colspan="4">${k}</td><td class="n">${v}</td></tr>`).join("")}
+          <tr><td colspan="4" class="total">Total penalty points</td><td class="n total">${e.total}</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="small muted">Points per solvent = amount points × hazard points. All of the ${fmt(state.vol)} mL prepared counts as waste.</p>`;
 }
 
 function renderStarters(){
@@ -731,38 +1416,79 @@ function renderAdvice(){
   $("advice").innerHTML = rowsA.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("");
 }
 
+function renderCompare(){
+  const rows = comparisonRows(state.methods, state.eco);
+  const best = rows.length > 1 ? bestRow(rows) : -1;
+  $("cmpbody").innerHTML = rows.length ? rows.map((r, i) => `
+    <tr${i === best ? ' class="best"' : ""}>
+      <td class="n">${i + 1}</td>
+      <td class="name long">${esc(r.name !== r.mixture ? r.name : "Method " + (i + 1))}${i === best ? '<br><span class="pill c-rec">Highest green score</span>' : ""}</td>
+      <td>${esc(r.mixture || "No solvent volumes")}<br><span class="small muted">${esc(r.selectivity)}</span></td>
+      <td>${r.plate === "np" ? "Silica" : "RP-18"}</td>
+      <td>${r.verdict ? `<span class="pill c-${r.rank}">${r.verdict}</span>` : "–"}</td>
+      <td class="n">${r.score == null ? "–" : r.score}</td><td class="n">${r.score == null ? "–" : r.eco}</td>
+      <td class="n">${r.P == null ? "–" : pyFixed(r.P, 1)}</td><td class="n">${r.score == null ? "–" : pyRound(r.hazardous * 100) + "%"}</td>
+      <td class="acts"><button class="btn quiet sm" type="button" data-mload="${i}" aria-label="Load method ${i + 1} into the builder">Load</button> <button class="btn quiet sm" type="button" data-mdel="${i}" aria-label="Remove method ${i + 1}">Remove</button></td>
+    </tr>`).join("") : `<tr><td colspan="10" class="empty muted">Nothing here yet. Build a mobile phase above and choose Add current mobile phase.</td></tr>`;
+  $("cmpnote").textContent = rows.length > 1 ? "Green score and Eco-Scale can disagree, because the Eco-Scale counts hazard pictograms and does not tell a suspected carcinogen from a flammable liquid. Read the verdict before choosing." : "";
+  $("cmpmsg").textContent = cmpMsg;
+  $("msave").disabled = !rows.length;
+  for (const b of $("cmpsave").querySelectorAll("button")) b.disabled = !rows.length;
+}
+
 function renderTable(){
   const F = [["all","All"],["rec","Recommended"],["prob","Problematic"],["bad","Hazardous and worse"]];
   $("filters").innerHTML = F.map(([k, l]) => `<button class="chip" type="button" data-filter="${k}" aria-pressed="${state.filter === k}">${l}</button>`).join("");
   const keep = o => state.filter === "all" || (state.filter === "bad" ? (o.cls === "haz" || o.cls === "hh") : state.filter === "prob" ? (o.cls === "prob" || o.cls === "unr") : o.cls === state.filter);
   const v = x => x == null ? "–" : x;
   const she = x => x == null ? `<td class="n">–</td>` : `<td class="n she c-${sheCls(x)}">${x}</td>`;
+  const ghs = o => `${GHS[o.id][0]} GHS pictogram${GHS[o.id][0] === 1 ? "" : "s"}` + (GHS[o.id][1] ? `, signal word ${GHS[o.id][1]}` : "");
   $("tbody").innerHTML = LIST.filter(keep).map(o => `
     <tr>
       <td class="name">${o.name}</td>
       <td><span class="pill c-${o.cls}">${CLS[o.cls].label}</span></td>
       ${she(o.s)}${she(o.h)}${she(o.e)}
-      <td class="n">${o.p == null ? "–" : o.p.toFixed(1)}</td><td class="n">${o.grp || "–"}</td><td class="n">${v(o.bp)}</td>
+      <td class="n">${o.p == null ? "–" : o.p.toFixed(1)}</td><td class="n">${o.grp || "–"}</td>
+      <td class="n">${o.id in E0 ? E0[o.id].toFixed(2) : "–"}</td><td class="n" title="${ghs(o)}">${hazardPoints(o.id)}</td><td class="n">${v(o.bp)}</td>
       <td class="note">${o.note}</td>
       <td><button class="btn quiet sm" type="button" data-add="${o.id}">Add</button></td>
     </tr>`).join("");
 }
 
-function summaryText(a){
-  if (!a.total) return "No mobile phase entered yet.";
-  const pl = state.plate === "np" ? "silica gel 60 F254" : "RP-18 F254s";
-  const seg = ["rec","prob","unr","haz","hh"].filter(k => a.frac[k] > 0).map(k => `${Math.round(a.frac[k]*100)}% ${CLS[k].label.toLowerCase()}`).join(", ");
-  const dp = state.vol >= 100 ? 0 : state.vol < 5 ? 2 : 1;
-  const lines = [
-    `Mobile phase: ${mixName(state.rows)} on ${pl}.`,
-    `Green score ${a.score}/100 (volume-weighted CHEM21 ranking): ${seg}.`
-  ];
-  if (a.she) lines.push(`Mean CHEM21 scores: safety ${a.she.s.toFixed(1)}, health ${a.she.h.toFixed(1)}, environment ${a.she.e.toFixed(1)} (1 best, 10 worst).`);
-  if (a.P != null) lines.push(`Snyder polarity index P′ ${a.P.toFixed(1)}` + (a.pOut.length ? ` (without ${lc(a.pOut.join(", "))}).` : "."));
-  lines.push(`For ${fmt(state.vol)} mL: ` + a.live.map(c => `${(c.f*state.vol).toFixed(dp)} mL ${lc(c.sol.name)}`).join(", ") + ".");
-  return lines.join("\n");
+function reportText(){
+  return lastA && lastA.total ? fullTextReport([currentMethod()], state.eco) : "No mobile phase entered yet.";
 }
-function renderSummary(a){ $("summary").textContent = summaryText(a); }
+function renderReport(){ $("summary").textContent = reportText(); }
+
+function download(name, data, type){
+  const url = URL.createObjectURL(new Blob([data], {type}));
+  const link = Object.assign(document.createElement("a"), {href:url, download:name});
+  document.body.append(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+function flash(b, text){
+  if (!b.dataset.label) b.dataset.label = b.textContent;
+  b.textContent = text;
+  clearTimeout(b._t); b._t = setTimeout(() => { b.textContent = b.dataset.label; }, 1600);
+}
+// kind: pdf, html or txt. scope: "current" for the mixture in the builder, "methods" for the compare list.
+function saveReport(kind, scope){
+  const methods = scope === "methods" ? state.methods : [currentMethod()];
+  if (!methods.some(m => assess(m.rows, m.plate).total)) return false;
+  const base = scope === "methods" ? "mobile_phase_comparison" : "green_mobile_phase_report";
+  if (kind === "html") download(base + ".html", reportHtml(methods, state.eco), "text/html;charset=utf-8");
+  else if (kind === "pdf") download(base + ".pdf", textToPdf(fullTextReport(methods, state.eco)).bytes, "application/pdf");
+  else download(base + ".txt", fullTextReport(methods, state.eco) + "\n", "text/plain;charset=utf-8");
+  return true;
+}
+function loadMethod(m){
+  state.vol = Math.min(1000, m.volume); state.runs = m.runs;
+  const prev = state.plate;
+  setRows(m.rows);
+  hist[hist.length - 1].plate = prev; state.plate = m.plate;
+  cmpMsg = m.rows.length > MAXROWS ? `Loaded the first ${MAXROWS} components; the builder holds no more.` : "";
+  syncInputs(); update();
+}
 
 function wire(){
   $("presets").innerHTML = PRESETS.map((p, i) => `<button class="chip" type="button" data-preset="${i}">${p.label}</button>`).join("");
@@ -776,20 +1502,31 @@ function wire(){
     const r = state.rows.find(x => x.k == row.dataset.k); if (!r) return;
     snapshotOnly(); r.s = e.target.value; renderRows(); update();
   });
+  const toVerdict = () => $("verdict").scrollIntoView({block:"nearest", behavior:"smooth"});
   document.addEventListener("click", e => {
     const b = e.target.closest("button"); if (!b) return;
     const d = b.dataset;
     if (d.del){ setRows(state.rows.filter(x => x.k != d.del)); }
     else if (d.preset){ const p = PRESETS[d.preset]; const prev = state.plate; setRows(p.rows.map(([s, q]) => ({s, p:q}))); hist[hist.length-1].plate = prev; state.plate = p.plate; update(); }
-    else if (d.swap){ setRows(OPT.swaps[d.swap].rows); $("verdict").scrollIntoView({block:"nearest", behavior:"smooth"}); }
-    else if (d.blend){ setRows(OPT.blends[d.blend].rows); $("verdict").scrollIntoView({block:"nearest", behavior:"smooth"}); }
-    else if (d.start){ setRows(OPT.starters[d.start].rows); $("verdict").scrollIntoView({block:"nearest", behavior:"smooth"}); }
+    else if (d.opt){ setRows(OPT.list[d.opt].rows); toVerdict(); }
+    else if (d.start){ setRows(OPT.starters[d.start].rows); toVerdict(); }
     else if (d.add){
-      if (state.rows.some(r => r.s === d.add)){ b.textContent = "Already in"; setTimeout(() => b.textContent = "Add", 1400); }
-      else if (state.rows.length >= MAXROWS){ b.textContent = "Mixture full"; setTimeout(() => b.textContent = "Add", 1400); }
-      else { setRows([...state.rows, {s:d.add, p:1}]); b.textContent = "Added"; setTimeout(() => b.textContent = "Add", 1400); }
+      if (state.rows.some(r => r.s === d.add)) flash(b, "Already in");
+      else if (state.rows.length >= MAXROWS) flash(b, "Mixture full");
+      else { setRows([...state.rows, {s:d.add, p:1}]); flash(document.querySelector(`[data-add="${d.add}"]`), "Added"); }
     }
     else if (d.filter){ state.filter = d.filter; renderTable(); }
+    else if (d.save){ if (!saveReport(d.save, d.scope)) flash(b, "Nothing to save"); }
+    else if (d.mload){ loadMethod(state.methods[d.mload]); toVerdict(); }
+    else if (d.mdel){ state.methods.splice(d.mdel, 1); cmpMsg = ""; renderCompare(); }
+    else if (b.id === "madd"){
+      const m = currentMethod($("mname").value.trim());
+      if (!m.rows.length) cmpMsg = "Give at least one solvent a number of parts first.";
+      else { state.methods.push(m); $("mname").value = ""; cmpMsg = `Added as method ${state.methods.length}.`; }
+      renderCompare();
+    }
+    else if (b.id === "msave"){ if (state.methods.length) download("hptlc_methods.json", methodsToJson(state.methods) + "\n", "application/json"); }
+    else if (b.id === "mopen"){ $("mfile").click(); }
     else if (b.id === "add"){
       const used = new Set(state.rows.map(r => r.s));
       const next = ["ethanol","etoac","water","heptane","acetone","ipa"].find(id => !used.has(id)) || "ethanol";
@@ -797,13 +1534,33 @@ function wire(){
     }
     else if (b.id === "undo"){ const h = hist.pop(); if (h){ state.rows = h.rows; state.plate = h.plate; renderRows(); update(); } }
     else if (b.id === "copy"){
-      const text = summaryText(lastA);
-      const done = ok => { b.textContent = ok ? "Copied" : "Select the text and copy"; setTimeout(() => b.textContent = "Copy summary", 1800); };
-      try { navigator.clipboard.writeText(text).then(() => done(true), () => done(false)); } catch (err) { done(false); }
+      const done = ok => flash(b, ok ? "Copied" : "Select the text and copy");
+      try { navigator.clipboard.writeText(reportText()).then(() => done(true), () => done(false)); } catch (err) { done(false); }
     }
   });
+  $("mfile").addEventListener("change", e => {
+    const file = e.target.files && e.target.files[0]; if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const added = methodsFromJson(String(reader.result));
+        state.methods.push(...added);
+        cmpMsg = added.length ? `Added ${added.length} method${added.length === 1 ? "" : "s"} from the file.` : "The file holds no methods.";
+      } catch (err) { cmpMsg = "Could not open the file: " + err.message; }
+      renderCompare();
+    };
+    reader.onerror = () => { cmpMsg = "Could not read the file."; renderCompare(); };
+    reader.readAsText(file);
+    e.target.value = "";
+  });
+  $("mname").addEventListener("keydown", e => { if (e.key === "Enter") $("madd").click(); });
   for (const id of ["plate-np","plate-rp"]) $(id).addEventListener("change", e => { if (e.target.checked){ state.plate = e.target.value; update(); } });
   $("vol").addEventListener("input", e => { const v = Number(e.target.value); if (v > 0){ state.vol = Math.min(1000, v); update(); } });
+  $("runs").addEventListener("input", e => { state.runs = wholeNumber(e.target.value, 100000); update(); });
+  $("eco-waste").addEventListener("change", e => { state.eco.waste = e.target.value; update(); });
+  $("eco-energy").addEventListener("change", e => { state.eco.energy = Number(e.target.value); update(); });
+  $("eco-occ").addEventListener("change", e => { state.eco.occupational = Number(e.target.value); update(); });
+  $("eco-other").addEventListener("input", e => { state.eco.other = wholeNumber(e.target.value, 100); update(); });
   $("an-pol").addEventListener("change", e => { state.pol = e.target.value; renderStarters(); });
   $("an-nat").addEventListener("change", e => { state.nat = e.target.value; renderStarters(); });
   if (window.ResizeObserver){ let w = 0; new ResizeObserver(() => { const n = $("plate").clientWidth; if (n !== w){ w = n; if (lastA) renderPlate(lastA); } }).observe($("plate")); }
@@ -812,20 +1569,38 @@ function wire(){
 function start(saved){
   state = defaults();
   if (saved && Array.isArray(saved.rows)){
-    const rows = saved.rows.filter(r => r && SOL[r.s]).slice(0, MAXROWS).map((r, i) => ({k:i+1, s:r.s, p:Math.max(0, Number(r.p) || 0)}));
+    const rows = saved.rows.filter(r => r && known(r.s)).slice(0, MAXROWS).map((r, i) => ({k:i+1, s:r.s, p:Math.max(0, Number(r.p) || 0)}));
     if (rows.length){ state.rows = rows; state.n = rows.length; }
     if (saved.plate === "rp" || saved.plate === "np") state.plate = saved.plate;
     if (Number(saved.vol) > 0) state.vol = Math.min(1000, Number(saved.vol));
     if (["lip","mid","pol"].includes(saved.pol)) state.pol = saved.pol;
     if (["neutral","acid","base"].includes(saved.nat)) state.nat = saved.nat;
     if (["all","rec","prob","bad"].includes(saved.filter)) state.filter = saved.filter;
+    state.runs = wholeNumber(saved.runs, 100000);
+    const eco = saved.eco || {};
+    if (Object.prototype.hasOwnProperty.call(WASTE, eco.waste)) state.eco.waste = eco.waste;
+    if ([0, 1, 2].includes(eco.energy)) state.eco.energy = eco.energy;
+    if ([0, 3].includes(eco.occupational)) state.eco.occupational = eco.occupational;
+    state.eco.other = wholeNumber(eco.other, 100);
+    if (Array.isArray(saved.methods)){
+      try {
+        state.methods = methodsFromJson(JSON.stringify({format:METHODS_FORMAT, methods:saved.methods.map(m => ({name:m.name, plate:m.plate,
+          volume:m.volume, runs:m.runs, mixture:(m.rows || []).map(r => ({solvent:r.s, parts:r.p}))}))}));
+      } catch (err) { state.methods = []; }
+    }
   }
-  $("vol").value = state.vol;
-  wire(); renderRows(); renderTable(); update();
+  wire(); syncInputs(); renderRows(); renderTable(); update();
   window.claude?.hot?.snapshot(() => state);
 }
 if (typeof document !== "undefined"){
   window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+}
+// for the automatic tests, which load this script outside a browser
+if (typeof module !== "undefined" && module.exports){
+  module.exports = {VERSION, CLS, LIST, SOL, SWAP, PAIRS, TERNARY, TERNARY_RATIOS, E0, GHS, WASTE, PRESETS, pyFixed, pyRound, fmt, plain, wrap,
+    assess, selectivityProfile, profileText, selectivityOverlap, silicaStrengths, hazardPoints, ecoScale, swapMatch, swapsFor, blendsFor,
+    ternaryFor, allOptions, startersFor, mixName, ratioText, makeMethod, methodsToJson, methodsFromJson, comparisonRows, comparisonText,
+    formatReport, optionsText, fullTextReport, reportHtml, textToPdf};
 }
 </script>
 </body>
